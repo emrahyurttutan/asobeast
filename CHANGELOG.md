@@ -3,6 +3,24 @@
 All notable changes to asobeast are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.0](https://github.com/emrahyurttutan/asobeast/compare/v2.0.0...v2.1.0) (2026-11-30)
+
+
+### Features
+
+* **alerts:** publish the webhook payload contract and a delivery id ([#4](https://github.com/emrahyurttutan/asobeast/issues/4)) ([72af96d](https://github.com/emrahyurttutan/asobeast/commit/72af96ddbffaea3cc5da9d39977bc4ab4157c869))
+* **auth:** create the owner and an api token at boot from env ([3badb15](https://github.com/emrahyurttutan/asobeast/commit/3badb1597042a798a037489eb4390781ee72347c))
+* **auth:** create the owner and an api token at boot from env ([5cc00b9](https://github.com/emrahyurttutan/asobeast/commit/5cc00b987add6a16b6e364c06ffa11514a7e2e18))
+* **keywords:** import keyword fields for the apps an owner picks ([2d53299](https://github.com/emrahyurttutan/asobeast/commit/2d532996f0aee4d715a23122b9c60b23e9a50e4d))
+* **metadata:** preview a listing draft before it is published ([#3](https://github.com/emrahyurttutan/asobeast/issues/3)) ([78fb2b9](https://github.com/emrahyurttutan/asobeast/commit/78fb2b9630549adff036180975fe87302445a191))
+
+
+### Bug Fixes
+
+* **api:** name the Marketing role and trim the promotional text ([#890](https://github.com/emrahyurttutan/asobeast/issues/890)) ([870f96e](https://github.com/emrahyurttutan/asobeast/commit/870f96e1f7562638212571e666d926818525bb8a))
+* **auth:** store the bootstrap token only for the owner it names ([#2](https://github.com/emrahyurttutan/asobeast/issues/2)) ([9fe110d](https://github.com/emrahyurttutan/asobeast/commit/9fe110dfd592351916368e6e0be66f878d24dfcc))
+* **repo:** refine metadata lint messages for clarity and consistency ([2733393](https://github.com/emrahyurttutan/asobeast/commit/2733393cbde976e1f2b75427e50a6dd3fba743be))
+
 ## [2.0.0](https://github.com/AsoBeast/asobeast/compare/v1.16.0...v2.0.0) (2026-11-22)
 
 
