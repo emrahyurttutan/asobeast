@@ -8,7 +8,13 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiAcceptedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   KeywordInspection,
   KeywordInspectionBatch,
@@ -25,6 +31,9 @@ import {
   KeywordInspectionsService,
 } from './keyword-inspections.service';
 
+const answers = (definition: string): string =>
+  `A ${definition}, as defined in docs/api-reference/keyword-inspections.schema.json of the AsoBeast repository`;
+
 @ApiTags('keyword-inspections')
 @Controller('keyword-inspections')
 export class KeywordInspectionsController {
@@ -37,6 +46,7 @@ export class KeywordInspectionsController {
   @QueuesWork()
   @SpendsStoreCapacity()
   @HttpCode(202)
+  @ApiAcceptedResponse({ description: answers('KeywordInspection') })
   @ApiOperation({
     summary: 'Inspect any keyword in one storefront',
     description:
@@ -52,6 +62,7 @@ export class KeywordInspectionsController {
   @QueuesWork()
   @SpendsStoreCapacity()
   @HttpCode(202)
+  @ApiAcceptedResponse({ description: answers('KeywordInspectionBatch') })
   @ApiOperation({
     summary: 'Inspect up to 20 keywords in one request',
     description:
@@ -64,6 +75,7 @@ export class KeywordInspectionsController {
   }
 
   @Get()
+  @ApiOkResponse({ description: answers('KeywordInspectionList') })
   @ApiOperation({
     summary: 'List keyword inspections',
     description:
@@ -76,6 +88,7 @@ export class KeywordInspectionsController {
   }
 
   @Get(':inspectionId')
+  @ApiOkResponse({ description: answers('KeywordInspection') })
   @ApiOperation({
     summary: 'Read one keyword inspection',
     description:
@@ -87,6 +100,7 @@ export class KeywordInspectionsController {
 
   @Delete(':inspectionId')
   @HttpCode(204)
+  @ApiNoContentResponse({ description: 'The inspection was deleted' })
   @ApiOperation({ summary: 'Delete a keyword inspection' })
   remove(@Param('inspectionId') id: string): Promise<void> {
     return this.inspections.remove(id);

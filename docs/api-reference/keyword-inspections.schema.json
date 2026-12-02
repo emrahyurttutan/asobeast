@@ -1,0 +1,726 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AsoBeast keyword inspection",
+  "description": "The bodies of the /keyword-inspections routes. POST /keyword-inspections takes a KeywordInspectionRequest and answers a KeywordInspection; POST /keyword-inspections/batch takes a KeywordInspectionBatchRequest and answers a KeywordInspectionBatch; GET /keyword-inspections answers a KeywordInspectionList and GET /keyword-inspections/{id} a KeywordInspection. Generated from the types of @asobeast/shared. Fields are only ever added within a major version, so accept properties you do not know.",
+  "definitions": {
+    "KeywordBreakdownSegment": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "match": {
+          "$ref": "#/definitions/KeywordWordMatch"
+        }
+      },
+      "required": [
+        "text",
+        "match"
+      ]
+    },
+    "KeywordInspection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "keywordId": {
+          "type": "string"
+        },
+        "keyword": {
+          "type": "string"
+        },
+        "store": {
+          "$ref": "#/definitions/Store"
+        },
+        "country": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/definitions/KeywordInspectionStatus"
+        },
+        "requestedAt": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "completedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volume": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "difficulty100": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "opportunity": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resultCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/KeywordInspectionProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suggestReach": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SuggestReachStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signals": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ScoreSignals"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "competition": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/KeywordInspectionCompetition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KeywordInspectionResult"
+          }
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KeywordInspectionSuggestion"
+          }
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/KeywordInspectionDelta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failure": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "competition",
+        "completedAt",
+        "country",
+        "difficulty100",
+        "failure",
+        "id",
+        "keyword",
+        "keywordId",
+        "opportunity",
+        "previous",
+        "provenance",
+        "requestedAt",
+        "resultCount",
+        "results",
+        "signals",
+        "startedAt",
+        "status",
+        "store",
+        "suggestReach",
+        "suggestions",
+        "volume"
+      ]
+    },
+    "KeywordInspectionApp": {
+      "type": "object",
+      "properties": {
+        "storeAppId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "storeAppId",
+        "title"
+      ]
+    },
+    "KeywordInspectionBatch": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KeywordInspection"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "KeywordInspectionBatchRequest": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KeywordInspectionRequest"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "KeywordInspectionCompetition": {
+      "type": "object",
+      "properties": {
+        "topCount": {
+          "type": "number"
+        },
+        "medianRatingCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "strongestRatingCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "averageRating": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "exactTitleMatches": {
+          "type": "number"
+        },
+        "titleMatches": {
+          "type": "number"
+        },
+        "appsOverHundredThousandRatings": {
+          "type": "number"
+        },
+        "medianDaysSinceUpdate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "freshlyUpdated": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "topCount",
+        "medianRatingCount",
+        "strongestRatingCount",
+        "averageRating",
+        "exactTitleMatches",
+        "titleMatches",
+        "appsOverHundredThousandRatings",
+        "medianDaysSinceUpdate",
+        "freshlyUpdated"
+      ]
+    },
+    "KeywordInspectionDelta": {
+      "type": "object",
+      "properties": {
+        "inspectionId": {
+          "type": "string"
+        },
+        "completedAt": {
+          "type": "string"
+        },
+        "volume": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "difficulty100": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resultCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "entered": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KeywordInspectionApp"
+          }
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KeywordInspectionApp"
+          }
+        }
+      },
+      "required": [
+        "inspectionId",
+        "completedAt",
+        "volume",
+        "difficulty100",
+        "resultCount",
+        "entered",
+        "left"
+      ]
+    },
+    "KeywordInspectionList": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KeywordInspectionSummary"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+    "KeywordInspectionProvenance": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "#/definitions/ScoringSource"
+        },
+        "formulaVersion": {
+          "type": "string"
+        },
+        "confidence": {
+          "$ref": "#/definitions/ScoringConfidence"
+        }
+      },
+      "required": [
+        "source",
+        "formulaVersion",
+        "confidence"
+      ]
+    },
+    "KeywordInspectionRequest": {
+      "type": "object",
+      "properties": {
+        "keyword": {
+          "type": "string"
+        },
+        "store": {
+          "$ref": "#/definitions/Store"
+        },
+        "country": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keyword",
+        "store",
+        "country"
+      ]
+    },
+    "KeywordInspectionResult": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "number"
+        },
+        "storeAppId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "developer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "iconUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ratingAvg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ratingCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "releasedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "titleMatch": {
+          "$ref": "#/definitions/SerpTitleMatch"
+        },
+        "titleSegments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KeywordBreakdownSegment"
+          }
+        }
+      },
+      "required": [
+        "position",
+        "storeAppId",
+        "title",
+        "developer",
+        "iconUrl",
+        "ratingAvg",
+        "ratingCount",
+        "releasedAt",
+        "updatedAt",
+        "titleMatch",
+        "titleSegments"
+      ]
+    },
+    "KeywordInspectionStatus": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "DONE",
+        "FAILED"
+      ]
+    },
+    "KeywordInspectionSuggestion": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "number"
+        },
+        "term": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "position",
+        "term"
+      ]
+    },
+    "KeywordInspectionSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "keywordId": {
+          "type": "string"
+        },
+        "keyword": {
+          "type": "string"
+        },
+        "store": {
+          "$ref": "#/definitions/Store"
+        },
+        "country": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/definitions/KeywordInspectionStatus"
+        },
+        "requestedAt": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "completedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "volume": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "difficulty100": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "opportunity": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resultCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "keywordId",
+        "keyword",
+        "store",
+        "country",
+        "status",
+        "requestedAt",
+        "startedAt",
+        "completedAt",
+        "volume",
+        "difficulty100",
+        "opportunity",
+        "resultCount"
+      ]
+    },
+    "KeywordWordMatch": {
+      "type": "string",
+      "enum": [
+        "exact",
+        "folded",
+        "none"
+      ]
+    },
+    "OfficialPopularityListing": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "week": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "week"
+      ]
+    },
+    "OfficialPopularityState": {
+      "type": "string",
+      "enum": [
+        "listed",
+        "floor",
+        "absent"
+      ]
+    },
+    "ScoreSignals": {
+      "type": "object",
+      "properties": {
+        "suggestReach": {
+          "$ref": "#/definitions/SuggestReachStatus"
+        },
+        "suggestPrefixLength": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "suggestPosition": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "serpRelevance": {
+          "type": "number"
+        },
+        "medianRatingCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SerpFlag"
+          }
+        },
+        "officialPopularity": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "estimatedTraffic": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "entryDifficulty": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "officialPopularityState": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OfficialPopularityState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "officialPopularityFloor": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "officialPopularityWeek": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "officialPopularityLastAboveFloor": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OfficialPopularityListing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "suggestReach",
+        "suggestPrefixLength",
+        "suggestPosition",
+        "serpRelevance",
+        "medianRatingCount",
+        "flags",
+        "officialPopularity",
+        "estimatedTraffic"
+      ]
+    },
+    "ScoringConfidence": {
+      "type": "string",
+      "enum": [
+        "LOW",
+        "MEDIUM",
+        "HIGH"
+      ]
+    },
+    "ScoringSource": {
+      "type": "string",
+      "enum": [
+        "APPLE_SUGGEST_SEARCH",
+        "GOOGLE_PLAY_PREFIX_SEARCH",
+        "APPLE_SUGGEST_REACH",
+        "GOOGLE_PLAY_SUGGEST_REACH",
+        "APPLE_ADS_POPULARITY",
+        "APPLE_SEARCH_SIGNALS"
+      ]
+    },
+    "SerpFlag": {
+      "type": "string",
+      "enum": [
+        "brand",
+        "weak_leader",
+        "small_serp",
+        "padded"
+      ]
+    },
+    "SerpTitleMatch": {
+      "type": "string",
+      "enum": [
+        "phrase",
+        "words",
+        "partial",
+        "none"
+      ]
+    },
+    "Store": {
+      "type": "string",
+      "enum": [
+        "APP_STORE",
+        "GOOGLE_PLAY"
+      ]
+    },
+    "SuggestReachStatus": {
+      "type": "string",
+      "enum": [
+        "hit",
+        "listed",
+        "absent",
+        "unavailable"
+      ]
+    }
+  }
+}

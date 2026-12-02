@@ -24,27 +24,70 @@ const CONTRACT_SCHEMAS = [
       file: "webhook-payloads.examples.json",
     },
   },
+  {
+    name: "keyword inspection",
+    source: "keyword-inspections.ts",
+    types: [
+      "KeywordInspectionRequest",
+      "KeywordInspectionBatchRequest",
+      "KeywordInspection",
+      "KeywordInspectionList",
+      "KeywordInspectionBatch",
+    ],
+    schema: "keyword-inspections.schema.json",
+    title: "AsoBeast keyword inspection",
+    description:
+      "The bodies of the /keyword-inspections routes. POST /keyword-inspections takes a KeywordInspectionRequest and answers a KeywordInspection; POST /keyword-inspections/batch takes a KeywordInspectionBatchRequest and answers a KeywordInspectionBatch; GET /keyword-inspections answers a KeywordInspectionList and GET /keyword-inspections/{id} a KeywordInspection. Generated from the types of @asobeast/shared. Fields are only ever added within a major version, so accept properties you do not know.",
+    examples: {
+      module: "keyword-inspection-examples.ts",
+      exportName: "KEYWORD_INSPECTION_EXAMPLES",
+      file: "keyword-inspections.examples.json",
+    },
+  },
 ];
 
 function serialize(document) {
   return `${JSON.stringify(document, null, 2)}\n`;
 }
 
-function generateSchema(contract) {
-  const schema = createGenerator({
+function schemaOf(contract, type) {
+  return createGenerator({
     path: join(CONTRACTS, contract.source),
     tsconfig: join(SHARED, "tsconfig.json"),
-    type: contract.type,
+    type,
     expose: "export",
     topRef: true,
     jsDoc: "none",
     additionalProperties: true,
     skipTypeCheck: true,
-  }).createSchema(contract.type);
-  return {
-    ...schema,
+  }).createSchema(type);
+}
+
+function sortedDefinitions(schemas) {
+  const definitions = Object.assign(
+    {},
+    ...schemas.map((schema) => schema.definitions),
+  );
+  return Object.fromEntries(
+    Object.keys(definitions)
+      .sort()
+      .map((name) => [name, definitions[name]]),
+  );
+}
+
+function generateSchema(contract) {
+  const described = {
     title: contract.title,
     description: contract.description,
+  };
+  if (contract.type) {
+    return { ...schemaOf(contract, contract.type), ...described };
+  }
+  const schemas = contract.types.map((type) => schemaOf(contract, type));
+  return {
+    $schema: schemas[0].$schema,
+    ...described,
+    definitions: sortedDefinitions(schemas),
   };
 }
 

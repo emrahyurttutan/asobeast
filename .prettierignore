@@ -13,3 +13,5 @@ docs/**/*.mdx
 docs/api-reference/openapi.json
 docs/api-reference/webhook-payloads.schema.json
 docs/api-reference/webhook-payloads.examples.json
+docs/api-reference/keyword-inspections.schema.json
+docs/api-reference/keyword-inspections.examples.json
