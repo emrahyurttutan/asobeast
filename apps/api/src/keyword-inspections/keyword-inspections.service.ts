@@ -49,13 +49,13 @@ export interface KeywordInspectionFilter {
   limit?: number;
 }
 
-function assertInspectable(
+function inspectionKeyOf(
   request: KeywordInspectionRequest,
   index: number,
-): void {
+): string {
   try {
     assertStorefront(request.store, request.country);
-    normalizeKeyword(request.keyword);
+    return `${request.store}~${request.country}~${normalizeKeyword(request.keyword)}`;
   } catch (error) {
     if (
       error instanceof UnknownStorefrontError ||
@@ -128,10 +128,15 @@ export class KeywordInspectionsService {
     requests: KeywordInspectionRequest[],
     allowanceOf: () => Promise<InspectionAllowance>,
   ): Promise<KeywordInspectionBatch> {
-    requests.forEach(assertInspectable);
+    const keys = requests.map(inspectionKeyOf);
+    const answered = new Map<string, KeywordInspection>();
     const items: KeywordInspection[] = [];
-    for (const request of requests) {
-      items.push(await this.request(request, await allowanceOf()));
+    for (const [index, request] of requests.entries()) {
+      const inspection =
+        answered.get(keys[index]) ??
+        (await this.request(request, await allowanceOf()));
+      answered.set(keys[index], inspection);
+      items.push(inspection);
     }
     return { items };
   }

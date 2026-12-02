@@ -22,6 +22,7 @@ import {
   QUEUES,
 } from '../src/jobs/jobs.types';
 import { StoreJobsHandler } from '../src/jobs/store-jobs.handler';
+import { KeywordInspectionsService } from '../src/keyword-inspections/keyword-inspections.service';
 import {
   INSPECTION_NEVER_STARTED,
   INSPECTION_QUEUE_LIMIT_MS,
@@ -625,6 +626,31 @@ describe('KeywordInspectionsController (e2e)', () => {
         await queue(Store.GOOGLE_PLAY).getJob(inspectKeywordJobId(items[2].id)),
       ).toBeDefined();
       expect(registry.searches).toBe(0);
+    });
+
+    it('answers a repeated item with the same inspection even when the first finished in between', async () => {
+      const service = app.get(KeywordInspectionsService);
+      const original = service.request.bind(service);
+      const request = jest
+        .spyOn(service, 'request')
+        .mockImplementation(async (body, allowance) => {
+          const answered = await original(body, allowance);
+          await runJob(answered.id);
+          return answered;
+        });
+      try {
+        const response = await api
+          .post('/keyword-inspections/batch')
+          .send({ items: [item('idle'), item('IDLE '), item('idle miner')] })
+          .expect(202);
+        const { items } = response.body as KeywordInspectionBatch;
+
+        expect(items[1].id).toBe(items[0].id);
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(await prisma.keywordInspection.count()).toBe(2);
+      } finally {
+        request.mockRestore();
+      }
     });
 
     it('answers a finished inspection in the batch with its results', async () => {
