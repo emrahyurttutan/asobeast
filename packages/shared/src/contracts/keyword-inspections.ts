@@ -19,11 +19,16 @@ export type KeywordInspectionStatus =
 export const KEYWORD_INSPECTION_RESULT_DEPTH = 50;
 export const KEYWORD_INSPECTION_SUGGESTION_LIMIT = 10;
 export const KEYWORD_INSPECTION_LIST_LIMIT = 50;
+export const KEYWORD_INSPECTION_BATCH_LIMIT = 20;
 
 export interface KeywordInspectionRequest {
   keyword: string;
   store: Store;
   country: string;
+}
+
+export interface KeywordInspectionBatchRequest {
+  items: KeywordInspectionRequest[];
 }
 
 export interface KeywordInspectionResult {
@@ -107,4 +112,8 @@ export interface KeywordInspection extends KeywordInspectionSummary {
 
 export interface KeywordInspectionList {
   items: KeywordInspectionSummary[];
+}
+
+export interface KeywordInspectionBatch {
+  items: KeywordInspection[];
 }

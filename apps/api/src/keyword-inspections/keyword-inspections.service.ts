@@ -1,12 +1,18 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   assertStorefront,
   KEYWORD_INSPECTION_LIST_LIMIT,
   KeywordInspection,
+  KeywordInspectionBatch,
   KeywordInspectionList,
   KeywordInspectionRequest,
   Store,
+  UnknownStorefrontError,
 } from '@asobeast/shared';
 import { Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
@@ -41,6 +47,24 @@ export interface KeywordInspectionFilter {
   store?: Store;
   country?: string;
   limit?: number;
+}
+
+function assertInspectable(
+  request: KeywordInspectionRequest,
+  index: number,
+): void {
+  try {
+    assertStorefront(request.store, request.country);
+    normalizeKeyword(request.keyword);
+  } catch (error) {
+    if (
+      error instanceof UnknownStorefrontError ||
+      error instanceof BadRequestException
+    ) {
+      throw new BadRequestException(`items.${index}: ${error.message}`);
+    }
+    throw error;
+  }
 }
 
 @Injectable()
@@ -98,6 +122,18 @@ export class KeywordInspectionsService {
       throw error;
     }
     return this.get(claimed);
+  }
+
+  async requestMany(
+    requests: KeywordInspectionRequest[],
+    allowanceOf: () => Promise<InspectionAllowance>,
+  ): Promise<KeywordInspectionBatch> {
+    requests.forEach(assertInspectable);
+    const items: KeywordInspection[] = [];
+    for (const request of requests) {
+      items.push(await this.request(request, await allowanceOf()));
+    }
+    return { items };
   }
 
   async list(filter: KeywordInspectionFilter): Promise<KeywordInspectionList> {

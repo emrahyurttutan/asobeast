@@ -9,13 +9,21 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { KeywordInspection, KeywordInspectionList } from '@asobeast/shared';
+import {
+  KeywordInspection,
+  KeywordInspectionBatch,
+  KeywordInspectionList,
+} from '@asobeast/shared';
 import { SpendsStoreCapacity } from '../auth/decorators/spends-store-capacity.decorator';
 import { OnDemandLimiter } from '../auth/on-demand.limiter';
 import { QueuesWork } from '../redis/queues-work.decorator';
 import { ListKeywordInspectionsQueryDto } from './dto/list-keyword-inspections-query.dto';
+import { RequestKeywordInspectionBatchDto } from './dto/request-keyword-inspection-batch.dto';
 import { RequestKeywordInspectionDto } from './dto/request-keyword-inspection.dto';
-import { KeywordInspectionsService } from './keyword-inspections.service';
+import {
+  InspectionAllowance,
+  KeywordInspectionsService,
+} from './keyword-inspections.service';
 
 @ApiTags('keyword-inspections')
 @Controller('keyword-inspections')
@@ -37,11 +45,22 @@ export class KeywordInspectionsController {
   async request(
     @Body() dto: RequestKeywordInspectionDto,
   ): Promise<KeywordInspection> {
-    const charge = await this.limiter.charge('score');
-    return this.inspections.request(dto, {
-      spend: () => this.limiter.spend(charge),
-      refund: () => this.limiter.refund(charge),
-    });
+    return this.inspections.request(dto, await this.allowance());
+  }
+
+  @Post('batch')
+  @QueuesWork()
+  @SpendsStoreCapacity()
+  @HttpCode(202)
+  @ApiOperation({
+    summary: 'Inspect up to 20 keywords in one request',
+    description:
+      'Queues an inspection for each item, in order, exactly as POST /keyword-inspections would, and answers every inspection in the order of the items. An item whose keyword and storefront already have a pending inspection answers that one, so a repeated item or a resent batch queues nothing twice. The whole batch is validated first: an invalid item answers 400 naming it as items.<index> and queues nothing. Each queued item spends one on demand score; when the allowance runs out the request answers 429, the items before it stay queued and resending the batch later queues only the rest.',
+  })
+  requestBatch(
+    @Body() dto: RequestKeywordInspectionBatchDto,
+  ): Promise<KeywordInspectionBatch> {
+    return this.inspections.requestMany(dto.items, () => this.allowance());
   }
 
   @Get()
@@ -71,5 +90,13 @@ export class KeywordInspectionsController {
   @ApiOperation({ summary: 'Delete a keyword inspection' })
   remove(@Param('inspectionId') id: string): Promise<void> {
     return this.inspections.remove(id);
+  }
+
+  private async allowance(): Promise<InspectionAllowance> {
+    const charge = await this.limiter.charge('score');
+    return {
+      spend: () => this.limiter.spend(charge),
+      refund: () => this.limiter.refund(charge),
+    };
   }
 }

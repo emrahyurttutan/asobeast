@@ -6,7 +6,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaClient, Store } from '@prisma/client';
 import {
   ApiErrorEnvelope,
+  KEYWORD_INSPECTION_BATCH_LIMIT,
   KeywordInspection,
+  KeywordInspectionBatch,
   KeywordInspectionList,
 } from '@asobeast/shared';
 import { Job, Queue } from 'bullmq';
@@ -555,5 +557,134 @@ describe('KeywordInspectionsController (e2e)', () => {
     await api.delete(`/keyword-inspections/${pending.id}`).expect(204);
     await api.get(`/keyword-inspections/${pending.id}`).expect(404);
     await api.delete(`/keyword-inspections/${pending.id}`).expect(404);
+  });
+  describe('POST /keyword-inspections/batch', () => {
+    const item = (
+      keyword: string,
+      store: string = 'APP_STORE',
+      country = 'us',
+    ) => ({
+      keyword,
+      store,
+      country,
+    });
+
+    it('queues every item and answers each with its own inspection in order', async () => {
+      const pending = await inspect(item('habit tracker'));
+
+      const response = await api
+        .post('/keyword-inspections/batch')
+        .send({
+          items: [
+            item('idle'),
+            item('Habit Tracker'),
+            item('idle miner', 'GOOGLE_PLAY', 'tr'),
+            item('IDLE'),
+          ],
+        })
+        .expect(202);
+      const { items } = response.body as KeywordInspectionBatch;
+
+      expect(
+        items.map(({ keyword, store, country, status }) => ({
+          keyword,
+          store,
+          country,
+          status,
+        })),
+      ).toEqual([
+        {
+          keyword: 'idle',
+          store: 'APP_STORE',
+          country: 'us',
+          status: 'PENDING',
+        },
+        {
+          keyword: 'habit tracker',
+          store: 'APP_STORE',
+          country: 'us',
+          status: 'PENDING',
+        },
+        {
+          keyword: 'idle miner',
+          store: 'GOOGLE_PLAY',
+          country: 'tr',
+          status: 'PENDING',
+        },
+        {
+          keyword: 'idle',
+          store: 'APP_STORE',
+          country: 'us',
+          status: 'PENDING',
+        },
+      ]);
+      expect(items[1].id).toBe(pending.id);
+      expect(items[3].id).toBe(items[0].id);
+      expect(await prisma.keywordInspection.count()).toBe(3);
+      expect(
+        await queue(Store.GOOGLE_PLAY).getJob(inspectKeywordJobId(items[2].id)),
+      ).toBeDefined();
+      expect(registry.searches).toBe(0);
+    });
+
+    it('answers a finished inspection in the batch with its results', async () => {
+      const done = await inspect(item('habit tracker'));
+      await runJob(done.id);
+
+      const response = await api
+        .post('/keyword-inspections/batch')
+        .send({ items: [item('habit tracker')] })
+        .expect(202);
+      const [fresh] = (response.body as KeywordInspectionBatch).items;
+
+      expect(fresh.id).not.toBe(done.id);
+      expect(fresh.status).toBe('PENDING');
+    });
+
+    it('refuses the whole batch and names the item when one storefront is unknown', async () => {
+      const response = await api
+        .post('/keyword-inspections/batch')
+        .send({ items: [item('idle'), item('idle', 'APP_STORE', 'xx')] })
+        .expect(400);
+
+      expect((response.body as ApiErrorEnvelope).message).toContain('items.1');
+      expect(await prisma.keywordInspection.count()).toBe(0);
+    });
+
+    it('refuses an empty batch, a batch over the limit and an invalid item', async () => {
+      const tooMany = Array.from(
+        { length: KEYWORD_INSPECTION_BATCH_LIMIT + 1 },
+        (_, index) => item(`phrase ${index}`),
+      );
+      for (const body of [
+        { items: [] },
+        { items: tooMany },
+        { items: [item('idle'), item('')] },
+        { items: [item('one two three four five six')] },
+        {},
+      ]) {
+        await api.post('/keyword-inspections/batch').send(body).expect(400);
+      }
+      expect(await prisma.keywordInspection.count()).toBe(0);
+    });
+
+    it('accepts a batch at the limit in one answer', async () => {
+      const full = Array.from(
+        { length: KEYWORD_INSPECTION_BATCH_LIMIT },
+        (_, index) => item(`phrase ${index}`),
+      );
+
+      const response = await api
+        .post('/keyword-inspections/batch')
+        .send({ items: full })
+        .expect(202);
+
+      expect((response.body as KeywordInspectionBatch).items).toHaveLength(
+        KEYWORD_INSPECTION_BATCH_LIMIT,
+      );
+      expect(await prisma.keywordInspection.count()).toBe(
+        KEYWORD_INSPECTION_BATCH_LIMIT,
+      );
+    });
   });
 });

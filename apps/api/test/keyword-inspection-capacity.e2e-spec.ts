@@ -128,4 +128,48 @@ describe('Keyword inspection capacity (e2e)', () => {
       }),
     ).toBe(1);
   });
+  describe('a batch', () => {
+    const batch = (keywords: string[]) =>
+      owner.post('/keyword-inspections/batch').send({
+        items: keywords.map((keyword) => ({
+          keyword,
+          store: 'APP_STORE',
+          country: 'us',
+        })),
+      });
+
+    it('spends one score for each queued item and nothing for a repeat', async () => {
+      await batch(['habit tracker', 'idle', 'Habit Tracker']).expect(202);
+
+      expect(await onDemandSpent(harness.app)).toBe(2);
+    });
+
+    it('keeps the items queued before the allowance ran out and queues the rest later', async () => {
+      await inspect('first phrase').expect(202);
+      expect(await spendOnDemandAllowance(harness.app, SCORE_LIMIT - 2)).toBe(
+        1,
+      );
+
+      const refused = await batch(['alpha', 'beta', 'gamma']).expect(429);
+      expect((refused.body as ApiErrorEnvelope).rateLimit?.action).toBe(
+        'score',
+      );
+      const queued = async () =>
+        (
+          await harness.prisma.keywordInspection.findMany({
+            where: { status: 'PENDING' },
+            select: { keyword: { select: { text: true } } },
+          })
+        )
+          .map(({ keyword }) => keyword.text)
+          .sort();
+      expect(await queued()).toEqual(['alpha', 'beta', 'first phrase']);
+
+      const [, calls] = await allowanceSpendsDuring(harness, () =>
+        batch(['alpha', 'beta', 'gamma']).expect(429),
+      );
+      expect(calls).toBe(1);
+      expect(await queued()).toEqual(['alpha', 'beta', 'first phrase']);
+    });
+  });
 });
