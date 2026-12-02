@@ -39,7 +39,7 @@ jobs:
       - run: pnpm check:playwright-image
       - run: pnpm check:release-versions
       - run: pnpm docs:mcp-tools:check
-      - run: pnpm docs:webhook-schema:check
+      - run: pnpm docs:contract-schemas:check
       - name: Summarize coverage
         if: always()
         run: |

@@ -52,5 +52,5 @@ Rationing:
 
 ## Webhook payload contract
 
-- The generic webhook body is the `AlertPayload` union of `@asobeast/shared`. `pnpm docs:webhook-schema` generates `docs/api-reference/webhook-payloads.schema.json` from it with `ts-json-schema-generator` (open objects, so a consumer accepts added fields) and writes `WEBHOOK_PAYLOAD_EXAMPLES` (`contracts/webhook-examples.ts`, one typed example per event, so a new event without one fails the build) to `webhook-payloads.examples.json`; CI runs `docs:webhook-schema:check`.
+- The generic webhook body is the `AlertPayload` union of `@asobeast/shared`. `pnpm docs:contract-schemas` generates `docs/api-reference/webhook-payloads.schema.json` from it with `ts-json-schema-generator` (open objects, so a consumer accepts added fields) and writes `WEBHOOK_PAYLOAD_EXAMPLES` (`contracts/webhook-examples.ts`, one typed example per event, so a new event without one fails the build) to `webhook-payloads.examples.json`; CI runs `docs:contract-schemas:check`.
 - Every delivery carries `X-Asobeast-Delivery`, the BullMQ job id (`deliveryIdOf`), which a retry keeps, so a receiver drops a duplicate by it; a test send carries `test~` and a random uuid. The value is opaque to receivers.
