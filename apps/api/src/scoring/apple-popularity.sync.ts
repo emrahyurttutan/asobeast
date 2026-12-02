@@ -42,7 +42,7 @@ export class ApplePopularitySync {
 
   async run(now: Date): Promise<PopularitySyncResult> {
     const newest = newestCompleteWeek(now);
-    const countries = await this.trackedCountries();
+    const countries = await this.popularityCountries(now);
     let rows = 0;
     let failed = 0;
     for (const country of countries) {
@@ -61,13 +61,26 @@ export class ApplePopularitySync {
     return { countries: countries.length, rows, week: dateKey(newest) };
   }
 
-  private async trackedCountries(): Promise<string[]> {
+  private async popularityCountries(now: Date): Promise<string[]> {
+    const inspectedSince = new Date(
+      now.getTime() - APPLE_ADS_WEEKS_KEPT * WEEK_MS,
+    );
     const keywords =
       await this.crossTenant.becauseThisWorkIsNotOwnedByOneWorkspace(
-        'apple search popularity covers every market any workspace tracks',
+        'apple search popularity covers every market any workspace tracks or recently inspected',
         () =>
           this.prisma.keyword.findMany({
-            where: { store: 'APP_STORE', tracked: { some: { active: true } } },
+            where: {
+              store: 'APP_STORE',
+              OR: [
+                { tracked: { some: { active: true } } },
+                {
+                  inspections: {
+                    some: { requestedAt: { gte: inspectedSince } },
+                  },
+                },
+              ],
+            },
             distinct: ['country'],
             select: { country: true },
           }),

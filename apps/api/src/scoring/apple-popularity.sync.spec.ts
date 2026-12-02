@@ -47,7 +47,7 @@ const build = (
 
 describe('ApplePopularitySync', () => {
   it('syncs the newest complete week of every tracked app store market', async () => {
-    const { sync, prisma, client } = build(['us', 'gb'], (country, week) =>
+    const { sync, client } = build(['us', 'gb'], (country, week) =>
       Promise.resolve(rows(country, week, 2)),
     );
 
@@ -57,15 +57,34 @@ describe('ApplePopularitySync', () => {
       week: '2026-09-13',
     });
 
-    expect(prisma.keyword.findMany).toHaveBeenCalledWith({
-      where: { store: 'APP_STORE', tracked: { some: { active: true } } },
-      distinct: ['country'],
-      select: { country: true },
-    });
     expect(client.weekOf.mock.calls).toEqual([
       ['us', '2026-09-13'],
       ['gb', '2026-09-13'],
     ]);
+  });
+
+  it('covers every app store market tracked now or inspected in the weeks it keeps', async () => {
+    const { sync, prisma } = build(['tr'], (country, week) =>
+      Promise.resolve(rows(country, week, 1)),
+    );
+
+    await sync.run(NOW);
+
+    expect(prisma.keyword.findMany).toHaveBeenCalledWith({
+      where: {
+        store: 'APP_STORE',
+        OR: [
+          { tracked: { some: { active: true } } },
+          {
+            inspections: {
+              some: { requestedAt: { gte: new Date('2026-07-27T09:00:00Z') } },
+            },
+          },
+        ],
+      },
+      distinct: ['country'],
+      select: { country: true },
+    });
   });
 
   it('falls back one week when the newest is still empty', async () => {
