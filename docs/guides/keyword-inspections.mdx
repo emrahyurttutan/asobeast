@@ -19,7 +19,7 @@ The inspection runs as a store job, so the request answers at once with a pendin
 
 ### Inspect several keywords at once
 
-`POST /keyword-inspections/batch` takes up to 20 items in `items`, each with its own `keyword`, `store` and `country`, and answers `202` with `items`: one inspection for each item, in the same order. Every item behaves as if it were sent alone, so an item whose phrase and storefront already have a pending inspection answers that inspection, and a phrase listed twice answers the same inspection twice.
+`POST /keyword-inspections/batch` takes up to 20 items in `items`, each with its own `keyword`, `store` and `country`, and answers `202` with `items`: one inspection for each item, in the same order. Every item behaves as if it were sent alone, so an item whose phrase and storefront already have a pending inspection answers that inspection, and a phrase listed twice in one batch answers the same inspection twice and is queued once.
 
 The whole batch is validated before anything is queued. An empty list, more than 20 items or one invalid item answers `400` and queues nothing, and the message names the item by its place in the list, such as `items.3`. The inspections then wait in the store queue in the order of the items.
 
