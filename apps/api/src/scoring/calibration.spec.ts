@@ -1,7 +1,9 @@
 import {
+  calibrationCountryOf,
   CalibrationPair,
   calibrationPairs,
   calibrationReport,
+  newestEvidence,
   spearman,
 } from './calibration';
 
@@ -98,5 +100,64 @@ describe('calibrationPairs', () => {
         flags: ['padded'],
       },
     ]);
+  });
+});
+
+describe('newestEvidence', () => {
+  const tracked = {
+    at: new Date('2026-11-30T00:00:00Z'),
+    formulaVersion: 'app-store-v5',
+    stats: { from: 'metric' },
+  };
+  const inspected = {
+    at: new Date('2026-12-01T08:00:00Z'),
+    formulaVersion: 'app-store-v5',
+    stats: { from: 'inspection' },
+  };
+
+  it('keeps the newest reading of a keyword, tracked or inspected', () => {
+    expect(newestEvidence('idle', [tracked, inspected])).toEqual([
+      {
+        text: 'idle',
+        formulaVersion: 'app-store-v5',
+        stats: { from: 'inspection' },
+      },
+    ]);
+    expect(
+      newestEvidence('idle', [
+        { ...tracked, at: new Date('2026-12-02T00:00:00Z') },
+        inspected,
+      ]),
+    ).toEqual([
+      {
+        text: 'idle',
+        formulaVersion: 'app-store-v5',
+        stats: { from: 'metric' },
+      },
+    ]);
+  });
+
+  it('has nothing for a keyword never scored', () => {
+    expect(newestEvidence('idle', [])).toEqual([]);
+  });
+});
+
+describe('calibrationCountryOf', () => {
+  it('reads every market when no country is named', () => {
+    expect(calibrationCountryOf([])).toBeUndefined();
+  });
+
+  it('reads the named storefront in either flag form', () => {
+    expect(calibrationCountryOf(['--country', 'tr'])).toBe('tr');
+    expect(calibrationCountryOf(['--country=tr'])).toBe('tr');
+  });
+
+  it('refuses a country that is not a storefront code', () => {
+    expect(() => calibrationCountryOf(['--country', 'TUR'])).toThrow(
+      'Pass --country as a lowercase two letter storefront code, such as tr',
+    );
+    expect(() => calibrationCountryOf(['--country'])).toThrow(
+      'Pass --country as a lowercase two letter storefront code, such as tr',
+    );
   });
 });

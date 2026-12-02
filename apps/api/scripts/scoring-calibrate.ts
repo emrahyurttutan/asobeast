@@ -3,12 +3,17 @@ import { AppModule } from '../src/app.module';
 import { CrossTenantAccess } from '../src/common/tenancy/cross-tenant-access';
 import { PrismaService } from '../src/prisma/prisma.service';
 import {
+  calibrationCountryOf,
   CalibrationRow,
   calibrationPairs,
   calibrationReport,
+  newestEvidence,
 } from '../src/scoring/calibration';
 
+const DONE = 'DONE';
+
 async function main(): Promise<void> {
+  const country = calibrationCountryOf(process.argv.slice(2));
   const app = await NestFactory.createApplicationContext(AppModule, {
     logger: ['warn', 'error'],
   });
@@ -17,27 +22,47 @@ async function main(): Promise<void> {
     const keywords = await app
       .get(CrossTenantAccess)
       .becauseThisWorkIsNotOwnedByOneWorkspace(
-        'the calibration report compares every scored app store keyword',
+        'the calibration report compares every scored or inspected app store keyword',
         () =>
           prisma.keyword.findMany({
-            where: { store: 'APP_STORE' },
+            where: { store: 'APP_STORE', ...(country ? { country } : {}) },
             select: {
               text: true,
               metrics: {
                 orderBy: { date: 'desc' },
                 take: 1,
-                select: { formulaVersion: true, stats: true },
+                select: { date: true, formulaVersion: true, stats: true },
+              },
+              inspections: {
+                where: { status: DONE, completedAt: { not: null } },
+                orderBy: { completedAt: 'desc' },
+                take: 1,
+                select: {
+                  completedAt: true,
+                  formulaVersion: true,
+                  stats: true,
+                },
               },
             },
           }),
       );
-    const rows: CalibrationRow[] = keywords.flatMap(({ text, metrics }) =>
-      metrics.map((metric) => ({ text, ...metric })),
+    const rows: CalibrationRow[] = keywords.flatMap(
+      ({ text, metrics, inspections }) =>
+        newestEvidence(text, [
+          ...metrics.map(({ date, formulaVersion, stats }) => ({
+            at: date,
+            formulaVersion,
+            stats,
+          })),
+          ...inspections.flatMap(({ completedAt, formulaVersion, stats }) =>
+            completedAt ? [{ at: completedAt, formulaVersion, stats }] : [],
+          ),
+        ]),
     );
     const report = calibrationReport(calibrationPairs(rows));
     if (report.status === 'not_enough_data') {
       console.log(
-        `not enough data: ${report.pairs} keywords carry both an estimate and an Apple value`,
+        `not enough data${country ? ` in ${country}` : ''}: ${report.pairs} keywords carry both an estimate and an Apple value`,
       );
       return;
     }

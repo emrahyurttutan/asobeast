@@ -1,4 +1,5 @@
 import {
+  COUNTRY_PATTERN,
   CURRENT_FORMULA_VERSIONS,
   SerpFlag,
   SuggestReachStatus,
@@ -22,6 +23,16 @@ export interface CalibrationRow {
   formulaVersion: string | null;
   stats: unknown;
 }
+
+export interface CalibrationEvidence {
+  at: Date;
+  formulaVersion: string | null;
+  stats: unknown;
+}
+
+const COUNTRY_FLAG = '--country';
+const COUNTRY_HINT =
+  'Pass --country as a lowercase two letter storefront code, such as tr';
 
 export type CalibrationReport =
   | { status: 'not_enough_data'; pairs: number }
@@ -122,4 +133,45 @@ export function calibrationPairs(rows: CalibrationRow[]): CalibrationPair[] {
       },
     ];
   });
+}
+
+export function newestEvidence(
+  text: string,
+  evidence: CalibrationEvidence[],
+): CalibrationRow[] {
+  const newest = evidence.reduce<CalibrationEvidence | null>(
+    (best, reading) =>
+      best === null || reading.at.getTime() > best.at.getTime()
+        ? reading
+        : best,
+    null,
+  );
+  return newest
+    ? [{ text, formulaVersion: newest.formulaVersion, stats: newest.stats }]
+    : [];
+}
+
+function countryArgument(argv: readonly string[]): string | null | undefined {
+  const inline = argv.find((arg) => arg.startsWith(`${COUNTRY_FLAG}=`));
+  if (inline !== undefined) {
+    return inline.slice(COUNTRY_FLAG.length + 1);
+  }
+  const index = argv.indexOf(COUNTRY_FLAG);
+  if (index === -1) {
+    return undefined;
+  }
+  return argv[index + 1] ?? null;
+}
+
+export function calibrationCountryOf(
+  argv: readonly string[],
+): string | undefined {
+  const country = countryArgument(argv);
+  if (country === undefined) {
+    return undefined;
+  }
+  if (country === null || !COUNTRY_PATTERN.test(country)) {
+    throw new Error(COUNTRY_HINT);
+  }
+  return country;
 }
