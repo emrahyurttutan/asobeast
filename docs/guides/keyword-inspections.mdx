@@ -17,9 +17,15 @@ The phrase is normalized the way a tracked keyword is: lower case, at most 80 ch
 
 The inspection runs as a store job, so the request answers at once with a pending inspection and the page fills in when the job finishes. The page checks every 15 seconds for ten minutes, and after that a **Check again** button reads the inspection on demand. That is usually within a minute, and longer when the store queue is busy with the daily run or the weekly scoring, because an inspection waits in the queue behind that work before it reads the store. An agent reads the result with `get_keyword_inspection`, and the API with `GET /keyword-inspections/{id}`. A phrase and storefront whose inspection is still pending answers that inspection instead of queuing a second one.
 
+### Inspect several keywords at once
+
+`POST /keyword-inspections/batch` takes up to 20 items in `items`, each with its own `keyword`, `store` and `country`, and answers `202` with `items`: one inspection for each item, in the same order. Every item behaves as if it were sent alone, so an item whose phrase and storefront already have a pending inspection answers that inspection, and a phrase listed twice answers the same inspection twice.
+
+The whole batch is validated before anything is queued. An empty list, more than 20 items or one invalid item answers `400` and queues nothing, and the message names the item by its place in the list, such as `items.3`. The inspections then wait in the store queue in the order of the items.
+
 ### What it costs
 
-Each queued inspection spends one on demand score, the same allowance as scoring a tracked keyword, so on a metered instance it counts against the daily allowance of your plan. A request the validation refuses, a repeat of a pending inspection and an inspection the store queue would not take spend nothing. See [A spent on demand allowance names its action](/api-reference/rate-limits#a-spent-on-demand-allowance-names-its-action).
+Each queued inspection spends one on demand score, the same allowance as scoring a tracked keyword, so on a metered instance it counts against the daily allowance of your plan. A request the validation refuses, a repeat of a pending inspection and an inspection the store queue would not take spend nothing. A batch spends one score for each item it queues. When the allowance runs out part way, the batch answers `429`, the items before that point stay queued, and sending the same batch again after the reset queues only the items that are left, because the queued ones answer as pending repeats. See [A spent on demand allowance names its action](/api-reference/rate-limits#a-spent-on-demand-allowance-names-its-action).
 
 Every inspection is one search plus a few autocomplete lookups, the same evidence the scoring job reads for a tracked keyword. Google Play adds a detail lookup for each of the top 10 results, which is where its ratings and update dates come from. The requests go through the same store rate limits as the daily run. See [The daily pipeline and rate limits](/concepts/pipeline).
 
@@ -63,6 +69,15 @@ Every inspection of a phrase and storefront is kept for `RETENTION_KEYWORD_INSPE
 The history lives on the keyword inspection page, which lists the newest 50 runs of the workspace. `GET /keyword-inspections` lists the same runs and filters them to one phrase, store or storefront, and an agent lists them with `list_keyword_inspections` and the same filters.
 
 Inspections belong to your workspace. Another workspace on the same instance never sees them, even for the same phrase, and they are part of the workspace export and are erased with the workspace. Deleting an inspection removes that run only. See [Data model](/concepts/data-model).
+
+## Use the schema in an integration
+
+The request and response bodies of these routes follow one JSON Schema, generated from the types of the code. Both files sit in the repository under `docs/api-reference/`:
+
+- `keyword-inspections.schema.json` holds one definition per body: `KeywordInspectionRequest` and `KeywordInspectionBatchRequest` for the requests, `KeywordInspection`, `KeywordInspectionBatch` and `KeywordInspectionList` for the answers.
+- `keyword-inspections.examples.json` holds an example of each request and of a pending, a finished and a failed inspection, a list and a batch.
+
+The scores may carry decimals, so round them where you show them. `provenance.confidence` describes how complete the evidence was, not how close an estimate is to Apple's number; see [What evidence does a score carry?](/concepts/scoring#what-evidence-does-a-score-carry). Within a major version fields are only ever added, so accept properties you do not know. CI fails when the schema or the examples fall behind the types.
 
 ## Related
 

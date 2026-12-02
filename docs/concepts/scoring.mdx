@@ -236,7 +236,7 @@ The result is clamped to the range 1 to 100. You can override relevance per trac
 
 ## Can AsoBeast use Apple's own numbers? {#can-asobeast-use-apples-own-numbers}
 
-Yes, with an Apple Ads API key. Apple publishes a weekly search popularity from 1 to 100 per storefront and genre for its most searched terms. With the key configured, AsoBeast syncs the newest complete week every Monday and, for App Store keywords:
+Yes, with an Apple Ads API key. Apple publishes a weekly search popularity from 1 to 100 per storefront and genre for its most searched terms. With the key configured, AsoBeast syncs the newest complete week every Monday for every App Store storefront where a workspace tracks a keyword or ran a [keyword inspection](/guides/keyword-inspections) in the last eight weeks, and, for App Store keywords:
 
 - uses Apple's number for a term Apple lists, with the source `APPLE_ADS_POPULARITY` and high confidence, unless the term sits at the floor of its genre, see [What is a floor answer?](#what-is-a-floor-answer);
 - caps the estimate for a term Apple does not list below the lowest popularity Apple published that week in the term's own genre, because the list covers the 500 most searched terms of each genre and the bars differ: in one US week the lowest listed term read 41 in Sports and 56 in Games. The genre is the one most of the first ten results belong to, and when none of them maps to a genre Apple reports, the lowest value of the whole week applies. The cap never goes under 15 on the shown scale.
@@ -245,7 +245,7 @@ A week older than 28 days is ignored, so a lapsed key falls back to the estimate
 
 Google Play has no equivalent, so its popularity stays an estimate. The instance connects with its own credentials; see [Connect Apple Ads](/operations/apple-ads) and the [configuration reference](/configuration/reference#apple-search-popularity).
 
-`pnpm --filter api scoring:calibrate` compares the estimate with Apple's number for every keyword that has both, and prints the rank correlation and the typical error, so an operator can see how far the estimate is from Apple's own figure.
+`pnpm --filter api scoring:calibrate` compares the estimate with Apple's number for every keyword that has both, and prints the rank correlation and the typical error, so an operator can see how far the estimate is from Apple's own figure. It reads the newest score of each keyword, whether a tracked keyword or a keyword inspection produced it. Add `-- --country tr` to measure one storefront on its own.
 
 ## What is a floor answer? {#what-is-a-floor-answer}
 
