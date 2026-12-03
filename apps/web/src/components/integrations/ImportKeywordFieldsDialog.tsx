@@ -4,7 +4,11 @@ import { useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Download, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import type { StoreConnectionApp } from "@asobeast/shared";
+import {
+  KEYWORD_FIELD_IMPORT_MAX_APPS,
+  type StoreConnectionApp,
+} from "@asobeast/shared";
+import { closeUnlessPending } from "@/components/ConfirmActionFooter";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -20,14 +24,35 @@ import {
 import { Label } from "@/components/ui/label";
 import { apiErrorMessage, startKeywordFieldBulkImport } from "@/lib/api";
 import {
+  bulkImportEmptyNote,
+  bulkImportSelectAllLabel,
   bulkImportSubmitLabel,
   bulkImportSummary,
   keywordFieldImportChoices,
+  keywordFieldImportSelectAll,
+  toggleKeywordFieldChoice,
 } from "@/lib/keyword-field-bulk-import";
 import { invalidateKeywordFieldBulkImport } from "@/lib/queries";
+import { queuedToast } from "@/lib/queued-toast";
+import { useSingleFlight } from "@/lib/single-flight";
 
 const DESCRIPTION =
-  "The chosen apps take the keyword field of every localization their live version serves. Their phrases are tracked in the markets that read them, which uses keyword room, and a localization App Store Connect does not serve loses its field here. The fields become read only and follow every release; stop importing on an app's metadata page to edit them again.";
+  "Any keyword field typed here for the chosen apps will be replaced by what App Store Connect serves for each localization of their live version, and a localization it does not serve loses its field here. Stopping the import does not bring those fields back. The imported phrases are tracked in the markets that read them, which uses keyword room. The fields become read only and follow every release; stop importing on an app's metadata page to edit them again.";
+
+function AppNote({
+  label,
+  apps,
+}: {
+  label: string;
+  apps: StoreConnectionApp[];
+}) {
+  if (apps.length === 0) return null;
+  return (
+    <p className="text-caption text-muted-foreground">
+      {`${label}: ${apps.map((app) => app.name ?? app.appId).join(", ")}`}
+    </p>
+  );
+}
 
 function AppChoice({
   id,
@@ -57,6 +82,42 @@ function AppChoice({
   );
 }
 
+function ImportFooter({
+  pending,
+  count,
+  onCancel,
+  onImport,
+}: {
+  pending: boolean;
+  count: number;
+  onCancel: () => void;
+  onImport: () => void;
+}) {
+  const submittable = count > 0 && count <= KEYWORD_FIELD_IMPORT_MAX_APPS;
+  return (
+    <DialogFooter>
+      <Button
+        variant="outline"
+        aria-disabled={pending || undefined}
+        onClick={() => {
+          if (!pending) onCancel();
+        }}
+      >
+        Cancel
+      </Button>
+      <Button
+        aria-disabled={pending || !submittable || undefined}
+        onClick={() => {
+          if (!pending && submittable) onImport();
+        }}
+      >
+        {pending ? <Loader2 className="animate-spin" /> : null}
+        {pending ? "Importing…" : bulkImportSubmitLabel(count)}
+      </Button>
+    </DialogFooter>
+  );
+}
+
 export function ImportKeywordFieldsDialog({
   apps,
 }: {
@@ -66,28 +127,35 @@ export function ImportKeywordFieldsDialog({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
-  const { importable, following } = keywordFieldImportChoices(apps);
+  const choices = keywordFieldImportChoices(apps);
+  const { importable, following, outsideTeam } = choices;
   const start = useMutation({
     mutationFn: (appIds: string[]) => startKeywordFieldBulkImport({ appIds }),
     onSuccess: (result) => {
       invalidateKeywordFieldBulkImport(queryClient, result.started);
       setOpen(false);
-      toast.success(bulkImportSummary(result));
+      if (result.started.length > 0) {
+        queuedToast("keyword fields", bulkImportSummary(result));
+      } else {
+        toast.info(bulkImportSummary(result));
+      }
     },
   });
+  const startOnce = useSingleFlight(start);
   const pending = start.isPending;
   const selected = importable.filter((app) => chosen.includes(app.appId));
+  const atCap = selected.length >= KEYWORD_FIELD_IMPORT_MAX_APPS;
   const allChosen =
-    importable.length > 0 && selected.length === importable.length;
+    importable.length > 0 &&
+    selected.length ===
+      Math.min(importable.length, KEYWORD_FIELD_IMPORT_MAX_APPS);
   const error = start.error
     ? apiErrorMessage(start.error, "Could not start the import")
     : null;
 
   function toggle(appId: string, checked: boolean) {
     setChosen((current) =>
-      checked
-        ? [...current, appId]
-        : current.filter((entry) => entry !== appId),
+      toggleKeywordFieldChoice(current, importable, appId, checked),
     );
   }
 
@@ -95,12 +163,11 @@ export function ImportKeywordFieldsDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (pending) return;
-        if (next) {
+        if (next && !pending) {
           setChosen([]);
           start.reset();
         }
-        setOpen(next);
+        closeUnlessPending(pending, setOpen)(next);
       }}
     >
       <DialogTrigger asChild>
@@ -120,7 +187,7 @@ export function ImportKeywordFieldsDialog({
         <DialogBody className="gap-4">
           {importable.length === 0 ? (
             <p className="text-body text-muted-foreground">
-              Every App Store app already imports its keyword fields.
+              {bulkImportEmptyNote(choices)}
             </p>
           ) : (
             <fieldset className="flex flex-col gap-2">
@@ -138,12 +205,14 @@ export function ImportKeywordFieldsDialog({
                   disabled={pending}
                   onCheckedChange={(next) =>
                     setChosen(
-                      next === true ? importable.map(({ appId }) => appId) : [],
+                      next === true
+                        ? keywordFieldImportSelectAll(importable)
+                        : [],
                     )
                   }
                 />
                 <Label htmlFor={`${groupId}-all`}>
-                  {`Select all (${importable.length})`}
+                  {bulkImportSelectAllLabel(importable.length)}
                 </Label>
               </div>
               <ul aria-label="App Store apps" className="flex flex-col">
@@ -153,20 +222,20 @@ export function ImportKeywordFieldsDialog({
                     id={`${groupId}-${app.appId}`}
                     app={app}
                     checked={chosen.includes(app.appId)}
-                    disabled={pending}
+                    disabled={pending || (atCap && !chosen.includes(app.appId))}
                     onChange={(checked) => toggle(app.appId, checked)}
                   />
                 ))}
               </ul>
+              {importable.length > KEYWORD_FIELD_IMPORT_MAX_APPS ? (
+                <p className="text-caption text-muted-foreground">
+                  {`Import up to ${KEYWORD_FIELD_IMPORT_MAX_APPS} apps at a time, then import the rest.`}
+                </p>
+              ) : null}
             </fieldset>
           )}
-          {following.length > 0 ? (
-            <p className="text-caption text-muted-foreground">
-              {`Already importing: ${following
-                .map((app) => app.name ?? app.appId)
-                .join(", ")}`}
-            </p>
-          ) : null}
+          <AppNote label="Already importing" apps={following} />
+          <AppNote label="Not in this team" apps={outsideTeam} />
           {error ? (
             <p role="alert" className="text-dense text-destructive">
               {error}
@@ -174,28 +243,12 @@ export function ImportKeywordFieldsDialog({
           ) : null}
         </DialogBody>
 
-        <DialogFooter>
-          <Button
-            variant="outline"
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (!pending) setOpen(false);
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            aria-disabled={pending || selected.length === 0 || undefined}
-            onClick={() => {
-              if (!pending && selected.length > 0) {
-                start.mutate(selected.map(({ appId }) => appId));
-              }
-            }}
-          >
-            {pending ? <Loader2 className="animate-spin" /> : null}
-            {pending ? "Importing…" : bulkImportSubmitLabel(selected.length)}
-          </Button>
-        </DialogFooter>
+        <ImportFooter
+          pending={pending}
+          count={selected.length}
+          onCancel={() => setOpen(false)}
+          onImport={() => startOnce(selected.map(({ appId }) => appId))}
+        />
       </DialogContent>
     </Dialog>
   );

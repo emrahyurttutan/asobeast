@@ -2,7 +2,7 @@ import { Store } from '@prisma/client';
 import type { TrackedKeywordItem } from '@asobeast/shared';
 import type { ListingTexts } from '../apps/listing-texts';
 import { applyDraft, draftImpacts, draftTexts } from './listing-draft';
-import type { JudgedCoverageRow, MetadataSources } from './metadata.service';
+import type { DraftSources, JudgedCoverageRow } from './listing-draft-sources';
 
 const stored: ListingTexts = {
   id: 'snap_1',
@@ -12,16 +12,21 @@ const stored: ListingTexts = {
   description: 'Build better habits.',
 };
 
-const sources = (
-  overrides: Partial<MetadataSources> = {},
-): MetadataSources => ({
-  app: { id: 'app_1', store: Store.APP_STORE, name: 'Habit', country: 'us' },
+const habit = {
+  id: 'app_1',
+  name: 'Habit',
+  country: 'us',
+  defaultLocalization: null,
+};
+
+const sources = (overrides: Partial<DraftSources> = {}): DraftSources => ({
+  app: { ...habit, store: Store.APP_STORE },
   market: 'us',
   localization: null,
   viewLocalization: 'en-US',
   active: [],
   competitorNames: [],
-  read: {
+  coverage: {
     listings: new Map([['us', stored]]),
     localized: new Map([
       [
@@ -29,9 +34,9 @@ const sources = (
         [{ localization: 'es-MX', texts: { ...stored, title: 'Hábitos' } }],
       ],
     ]),
-    view: stored,
+    keywordFields: new Map([['en-US', ['water reminder']]]),
   },
-  keywordFields: new Map([['en-US', ['water reminder']]]),
+  view: stored,
   ...overrides,
 });
 
@@ -94,9 +99,9 @@ describe('applyDraft', () => {
     const original = sources();
     const drafted = applyDraft(original, { title: 'Habit Coach' });
 
-    expect(drafted.read.listings.get('us')?.title).toBe('Habit Coach');
-    expect(drafted.read.view?.title).toBe('Habit Coach');
-    expect(original.read.listings.get('us')?.title).toBe('Habit Tracker');
+    expect(drafted.coverage.listings.get('us')?.title).toBe('Habit Coach');
+    expect(drafted.view?.title).toBe('Habit Coach');
+    expect(original.coverage.listings.get('us')?.title).toBe('Habit Tracker');
   });
 
   it('replaces only the localization read when one is named', () => {
@@ -105,8 +110,22 @@ describe('applyDraft', () => {
       { title: 'Rutinas' },
     );
 
-    expect(drafted.read.localized.get('us')?.[0].texts.title).toBe('Rutinas');
-    expect(drafted.read.listings.get('us')?.title).toBe('Habit Tracker');
+    expect(drafted.coverage.localized.get('us')?.[0].texts.title).toBe(
+      'Rutinas',
+    );
+    expect(drafted.coverage.listings.get('us')?.title).toBe('Habit Tracker');
+  });
+
+  it('drafts the default listing when the named localization is the default', () => {
+    const drafted = applyDraft(
+      sources({ localization: 'en-US', viewLocalization: 'en-US' }),
+      { title: 'Habit Coach' },
+    );
+
+    expect(drafted.coverage.listings.get('us')?.title).toBe('Habit Coach');
+    expect(drafted.coverage.localized.get('us')?.[0].texts.title).toBe(
+      'Hábitos',
+    );
   });
 
   it('parses the draft keyword field into normalized phrases', () => {
@@ -114,25 +133,18 @@ describe('applyDraft', () => {
       keywordField: 'Sleep Timer, water ,sleep timer',
     });
 
-    expect(drafted.keywordFields.get('en-US')).toEqual([
+    expect(drafted.coverage.keywordFields.get('en-US')).toEqual([
       'sleep timer',
       'water',
     ]);
   });
 
   it('ignores a keyword field on Google Play', () => {
-    const play = sources({
-      app: {
-        id: 'app_1',
-        store: Store.GOOGLE_PLAY,
-        name: 'Habit',
-        country: 'us',
-      },
-    });
+    const play = sources({ app: { ...habit, store: Store.GOOGLE_PLAY } });
 
-    expect(applyDraft(play, { keywordField: 'sleep' }).keywordFields).toBe(
-      play.keywordFields,
-    );
+    expect(
+      applyDraft(play, { keywordField: 'sleep' }).coverage.keywordFields,
+    ).toBe(play.coverage.keywordFields);
   });
 });
 

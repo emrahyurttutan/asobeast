@@ -1,4 +1,5 @@
 import type {
+  ChangeTimelineFilter,
   AdminConversionWindow,
   KeywordInspection,
   KeywordInspectionList,
@@ -7,7 +8,9 @@ import type {
   ChartFollowItem,
   ChartPage,
   AppAuditResult,
+  CoveragePreviewRequest,
   AppLocalizationsResult,
+  AppStoreLocalization,
   EmailAlertItem,
   FirstRunStatus,
   KeywordFieldQuery,
@@ -27,6 +30,7 @@ import { isStoreSuggestionStrategy, QUERY_BOUNDS } from "@asobeast/shared";
 import {
   hashKey,
   infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   skipToken,
   type QueryClient,
@@ -35,6 +39,7 @@ import {
 import {
   getAnnotations,
   getFunnel,
+  getFunnelSpikes,
   getStoreConnections,
   getChart,
   listChartFollows,
@@ -61,6 +66,7 @@ import {
   getAlertsConfig,
   getApiTokens,
   getApp,
+  getAppFolders,
   getApps,
   getAudit,
   getAuditHistory,
@@ -81,6 +87,7 @@ import {
   getCompetitorDiscovery,
   getCompetitorSuggestions,
   getCompetitors,
+  getShelfPresence,
   getFirstRun,
   getAppRunStatus,
   getHealth,
@@ -96,12 +103,15 @@ import {
   getAppSetup,
   getMarketSuggestions,
   searchStore,
+  getListingTargets,
   getMetadataAudit,
+  previewListingCoverage,
   getPortfolio,
   getPortfolioHistory,
   getPortfolioInsights,
   getRankDistributionHistory,
   getRankings,
+  getRankingsComparison,
   getRatingsHistogram,
   getRatingsHistory,
   getRecentChanges,
@@ -137,7 +147,7 @@ import {
   inspectionPollInterval,
 } from "./keyword-inspection-polling";
 import { keywordDiscoveriesPollInterval } from "./keyword-discoveries";
-import { firstImportPollInterval } from "./app-localizations";
+import { localizationsPollInterval } from "./app-localizations";
 import {
   hasPendingScreenshots,
   SCREENSHOT_POLL_MS,
@@ -155,6 +165,8 @@ export const appKeys = {
   funnelRoot: (id: string) => [...appKeys.detail(id), "funnel"] as const,
   funnel: (id: string, days: number, country?: string) =>
     [...appKeys.funnelRoot(id), days, ...marketKey(country)] as const,
+  funnelSpikes: (id: string, days: number, country?: string) =>
+    [...appKeys.funnelRoot(id), "spikes", days, ...marketKey(country)] as const,
   keywordsRoot: (id: string) => [...appKeys.detail(id), "keywords"] as const,
   compareRoot: (id: string) => [...appKeys.detail(id), "compare"] as const,
   competitorAnalysis: (id: string) =>
@@ -225,15 +237,25 @@ export const appKeys = {
       params,
       ...marketKey(country),
     ] as const,
+  rankingsCompareRoot: (id: string) =>
+    [...appKeys.rankingsRoot(id), "compare"] as const,
+  rankingsCompare: (id: string, days: RangeParams, country?: string) =>
+    [...appKeys.rankingsCompareRoot(id), days, ...marketKey(country)] as const,
   competitors: (id: string) => [...appKeys.detail(id), "competitors"] as const,
+  shelfPresence: (id: string) =>
+    [...appKeys.detail(id), "shelf-presence"] as const,
   discoveryRoot: (id: string) => [...appKeys.detail(id), "discovery"] as const,
   competitorSuggestions: (id: string) =>
     ["competitor-suggestions", id] as const,
   discovery: (id: string, days: number) =>
     [...appKeys.detail(id), "discovery", { days }] as const,
   changesRoot: (id: string) => [...appKeys.detail(id), "changes"] as const,
-  changes: (id: string, days: number, market?: string) =>
-    [...appKeys.detail(id), "changes", { days, market }] as const,
+  changes: (
+    id: string,
+    days: number,
+    market?: string,
+    filter?: ChangeTimelineFilter,
+  ) => [...appKeys.detail(id), "changes", { days, market, ...filter }] as const,
   annotations: (id: string) => [...appKeys.detail(id), "annotations"] as const,
   changeImpact: (id: string, days: number, country: string) =>
     [...appKeys.detail(id), "changes", "impact", { days, country }] as const,
@@ -273,6 +295,14 @@ export const appKeys = {
       ...appKeys.metadataAuditRoot(id),
       { market, ...(localization === undefined ? {} : { localization }) },
     ] as const,
+  coveragePreviewRoot: (id: string) =>
+    [...appKeys.detail(id), "coverage-preview"] as const,
+  coveragePreview: (id: string, request: CoveragePreviewRequest) =>
+    [...appKeys.coveragePreviewRoot(id), request] as const,
+  listingTargetsRoot: (id: string) =>
+    [...appKeys.detail(id), "listing-targets"] as const,
+  listingTargets: (id: string, localization: AppStoreLocalization | null) =>
+    [...appKeys.listingTargetsRoot(id), localization] as const,
   serpRoot: () => ["serp"] as const,
   serp: (keywordId: string, date: string | null = null) =>
     [...appKeys.serpRoot(), keywordId, date] as const,
@@ -504,6 +534,7 @@ export const apiTokensOptions = queryOptions({
 });
 
 export async function refetchAuth(client: QueryClient): Promise<void> {
+  await client.cancelQueries({ queryKey: authMeKey });
   await Promise.all([
     client.invalidateQueries({ queryKey: authStatusKey }),
     client.invalidateQueries({ queryKey: authMeKey }),
@@ -746,6 +777,13 @@ export const appsOptions = queryOptions({
   queryFn: getApps,
 });
 
+export const appFoldersKey = ["app-folders"] as const;
+
+export const appFoldersOptions = queryOptions({
+  queryKey: appFoldersKey,
+  queryFn: getAppFolders,
+});
+
 export const recentChangesOptions = (limit?: number) =>
   queryOptions({
     queryKey: recentChangesKey(limit),
@@ -781,6 +819,31 @@ export const metadataAuditOptions = (
     queryFn: () => getMetadataAudit(id, market, localization),
   });
 
+export const coveragePreviewOptions = (
+  id: string,
+  request: CoveragePreviewRequest,
+) =>
+  queryOptions({
+    queryKey: appKeys.coveragePreview(id, request),
+    queryFn: () => previewListingCoverage(id, request),
+    staleTime: 30_000,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
+
+export const listingTargetsOptions = (
+  id: string,
+  localization: AppStoreLocalization | null,
+) =>
+  queryOptions({
+    queryKey: appKeys.listingTargets(id, localization),
+    queryFn:
+      localization === null
+        ? skipToken
+        : () => getListingTargets(id, localization),
+    staleTime: 30_000,
+  });
+
 export const appSummaryOptions = (id: string, country?: string) =>
   queryOptions({
     queryKey: appKeys.summary(id, country),
@@ -791,6 +854,16 @@ export const funnelOptions = (id: string, days: number, country?: string) =>
   queryOptions({
     queryKey: appKeys.funnel(id, days, country),
     queryFn: () => getFunnel(id, days, country),
+  });
+
+export const funnelSpikesOptions = (
+  id: string,
+  days: number,
+  country?: string,
+) =>
+  queryOptions({
+    queryKey: appKeys.funnelSpikes(id, days, country),
+    queryFn: () => getFunnelSpikes(id, days, country),
   });
 
 export const keywordsOptions = (id: string, country?: string) =>
@@ -848,7 +921,7 @@ export const appLocalizationsOptions = (id: string) =>
     queryKey: appKeys.localizations(id),
     queryFn: () => getAppLocalizations(id),
     refetchInterval: (query) =>
-      firstImportPollInterval(query.state.data, query.state.dataUpdateCount),
+      localizationsPollInterval(query.state.data, query.state.dataUpdateCount),
   });
 
 export const marketKeywordFieldsOptions = (id: string, country: string) =>
@@ -980,6 +1053,16 @@ export const auditHistoryOptions = (id: string, params: RangeParams = {}) =>
     queryFn: () => getAuditHistory(id, params),
   });
 
+export const rankingsCompareOptions = (
+  id: string,
+  days: RangeParams,
+  country?: string,
+) =>
+  queryOptions({
+    queryKey: appKeys.rankingsCompare(id, days, country),
+    queryFn: () => getRankingsComparison(id, days, country),
+  });
+
 export const rankDistributionHistoryOptions = (
   id: string,
   params: RangeParams,
@@ -996,6 +1079,12 @@ export const competitorsOptions = (id: string) =>
     queryFn: () => getCompetitors(id),
   });
 
+export const shelfPresenceOptions = (id: string) =>
+  queryOptions({
+    queryKey: appKeys.shelfPresence(id),
+    queryFn: () => getShelfPresence(id),
+  });
+
 export const competitorSuggestionsOptions = (id: string) =>
   queryOptions({
     queryKey: appKeys.competitorSuggestions(id),
@@ -1010,11 +1099,31 @@ export const discoveryOptions = (id: string, days: number) =>
     queryFn: () => getCompetitorDiscovery(id, days),
   });
 
-export const changesOptions = (id: string, days: number, market?: string) =>
+export const changesOptions = (
+  id: string,
+  days: number,
+  market?: string,
+  filter?: ChangeTimelineFilter,
+) =>
   queryOptions({
-    queryKey: appKeys.changes(id, days, market),
-    queryFn: () => getChanges(id, days, market),
+    queryKey: appKeys.changes(id, days, market, filter),
+    queryFn: () => getChanges(id, days, market, filter),
   });
+
+const FIRST_DAY_LEAD = 1;
+
+export const chartChangesOptions = (
+  id: string,
+  days: number,
+  market: string | undefined,
+  filter: ChangeTimelineFilter,
+) => changesOptions(id, days + FIRST_DAY_LEAD, market, filter);
+
+export const chartSpikesOptions = (
+  id: string,
+  days: number,
+  market: string | undefined,
+) => funnelSpikesOptions(id, days + FIRST_DAY_LEAD, market);
 
 export const annotationsOptions = (id: string) =>
   queryOptions({
@@ -1277,6 +1386,8 @@ export function invalidateKeywordMutation(
     queryKey: appKeys.keywordDiscoveriesRoot(id),
   });
   void client.invalidateQueries({ queryKey: appKeys.rankingsRoot(id) });
+  void client.invalidateQueries({ queryKey: appKeys.listingTargetsRoot(id) });
+  void client.invalidateQueries({ queryKey: appKeys.coveragePreviewRoot(id) });
   invalidateWorkspaceChecklist(client);
 }
 
@@ -1312,6 +1423,14 @@ export function invalidateKeywordFieldMutation(
 
 export function invalidateMetadataAudit(client: QueryClient, id: string): void {
   void client.invalidateQueries({ queryKey: appKeys.metadataAuditRoot(id) });
+}
+
+export function invalidateListingTargetsMutation(
+  client: QueryClient,
+  id: string,
+): void {
+  invalidateKeywordMutation(client, id);
+  invalidateMetadataAudit(client, id);
 }
 
 export function invalidateLocalizationMutation(
@@ -1369,7 +1488,24 @@ export function removeAppQueries(client: QueryClient, id: string): void {
   client.removeQueries({ queryKey: appKeys.suggestionsRoot(id) });
   void client.invalidateQueries({ queryKey: alertEventKeys.all });
   void client.invalidateQueries({ queryKey: recentChangesRoot });
+  void client.invalidateQueries({ queryKey: appFoldersKey });
   invalidateWorkspaceChecklist(client);
+}
+
+export function invalidateAppFoldersMutation(client: QueryClient): void {
+  void client.invalidateQueries({ queryKey: appFoldersKey });
+}
+
+export function invalidateAppFolderAssignment(
+  client: QueryClient,
+  id?: string,
+): void {
+  void client.invalidateQueries({ queryKey: appFoldersKey });
+  void client.invalidateQueries({ queryKey: portfolioKey });
+  void client.invalidateQueries({ queryKey: appKeys.all });
+  if (id) {
+    void client.invalidateQueries({ queryKey: appKeys.detail(id) });
+  }
 }
 
 export function invalidateAppListing(client: QueryClient, id: string): void {
@@ -1509,6 +1645,7 @@ export function invalidateAnnotationMutation(
   id: string,
 ): void {
   void client.invalidateQueries({ queryKey: appKeys.annotations(id) });
+  void client.invalidateQueries({ queryKey: appKeys.rankingsCompareRoot(id) });
 }
 
 function replaceRow<T extends { id: string }>(

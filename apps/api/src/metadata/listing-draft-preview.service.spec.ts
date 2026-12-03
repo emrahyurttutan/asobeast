@@ -6,19 +6,30 @@ import {
   draftOf,
   ListingDraftPreviewService,
 } from './listing-draft-preview.service';
-import type { MetadataService, MetadataSources } from './metadata.service';
+import type {
+  DraftSources,
+  ListingDraftSources,
+} from './listing-draft-sources';
 
-const sourcesFor = (
-  overrides: Partial<MetadataSources> = {},
-): MetadataSources => ({
-  app: { id: 'app_1', store: Store.APP_STORE, name: 'Habit', country: 'us' },
+const sourcesFor = (overrides: Partial<DraftSources> = {}): DraftSources => ({
+  app: {
+    id: 'app_1',
+    store: Store.APP_STORE,
+    name: 'Habit',
+    country: 'us',
+    defaultLocalization: null,
+  },
   market: 'us',
   localization: null,
   viewLocalization: 'en-US',
   active: [],
   competitorNames: [],
-  read: { listings: new Map(), localized: new Map(), view: undefined },
-  keywordFields: new Map(),
+  coverage: {
+    listings: new Map(),
+    localized: new Map(),
+    keywordFields: new Map(),
+  },
+  view: undefined,
   ...overrides,
 });
 
@@ -58,14 +69,12 @@ describe('assertDraftFits', () => {
 
 describe('ListingDraftPreviewService', () => {
   const score = jest.fn();
-  const build = (sources: MetadataSources) =>
+  const build = (sources: DraftSources) =>
     new ListingDraftPreviewService(
       {
-        ensureApp: jest.fn().mockResolvedValue(sources.app),
-        sources: jest.fn().mockResolvedValue(sources),
-        coverageOf: jest.fn().mockReturnValue([]),
-        fieldsOf: jest.fn().mockReturnValue([]),
-      } as unknown as MetadataService,
+        app: jest.fn().mockResolvedValue(sources.app),
+        load: jest.fn().mockResolvedValue(sources),
+      } as unknown as ListingDraftSources,
       { score } as unknown as AuditDraftScorer,
     );
 

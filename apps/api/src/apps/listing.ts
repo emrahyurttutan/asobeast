@@ -1,4 +1,9 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, Store } from '@prisma/client';
+import {
+  type DefaultingListing,
+  defaultLocalizationIn,
+} from '@asobeast/shared';
+import { readerRole } from '../keywords/localization-markets';
 
 export const HOME_LISTING = {
   country: null,
@@ -24,6 +29,23 @@ export const LATEST_HOME_LISTING = {
 
 export function storedMarket(home: string, market: string): string | null {
   return market === home ? null : market;
+}
+
+export interface ListingOwner extends DefaultingListing {
+  store: Store;
+}
+
+export function storedLocalization(
+  app: ListingOwner,
+  market: string,
+  localization: string | null,
+): string | null {
+  const readsDefault =
+    localization === null ||
+    (app.store === Store.APP_STORE &&
+      (readerRole(app, market, localization) === 'default' ||
+        localization === defaultLocalizationIn(app, market)));
+  return readsDefault ? null : localization;
 }
 
 export function listingMarket(home: string, stored: string | null): string {

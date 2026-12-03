@@ -6,6 +6,7 @@ import type {
   QuotaUsage,
 } from './plans';
 import type { BillingInterval, TrialOffer } from './billing';
+import type { Locale } from '../locale';
 
 export interface AuthStatus {
   billing: boolean;
@@ -21,6 +22,7 @@ export interface AuthUser {
   emailVerified: boolean;
   name: string | null;
   role: string;
+  locale?: Locale | null;
   plan: string;
   trialEndsAt: string | null;
   planExpiresAt: string | null;
@@ -108,6 +110,7 @@ export interface AccountPlan {
   cancelAtPeriodEnd: boolean;
   trialEndsAt: string | null;
   renewsAt: string | null;
+  scheduledPlan?: PaidPlanName | null;
   upgradeTo: PaidPlanName | null;
   upgradePath: string;
   limits: PlanLimits;

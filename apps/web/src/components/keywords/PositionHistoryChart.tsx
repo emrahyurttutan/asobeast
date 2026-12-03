@@ -40,12 +40,9 @@ import {
   notFoundKey,
   type RankingChartData,
 } from "@/components/charts/pivot";
+import { changedFieldsLabel } from "@/lib/change-labels";
 import { formatDayMonth } from "@/lib/format";
-import {
-  changedFieldsLabel,
-  changeSincePrevious,
-  movementLine,
-} from "./position-history";
+import { changeSincePrevious, movementLine } from "./position-history";
 
 function HistoryTooltip({
   active,
@@ -66,6 +63,7 @@ function HistoryTooltip({
 
   const value = data.rows[index]?.[keywordId];
   const depth = data.depths[index]?.[keywordId] ?? null;
+  const resultCount = data.resultCounts[index]?.[keywordId] ?? null;
   const movement = changeSincePrevious(data, index);
   const changed = changes.get(day);
 
@@ -82,6 +80,7 @@ function HistoryTooltip({
             formatCheckedPosition(
               typeof value === "number" ? value : null,
               depth,
+              resultCount,
             ) ?? NOT_CHECKED,
           sortBy: 0,
         },

@@ -151,6 +151,14 @@ export interface ChangeTimeline {
   events: ChangeEventItem[];
 }
 
+export const CHANGE_OWNERS = ['all', 'yours', 'competitors'] as const;
+export type ChangeOwner = (typeof CHANGE_OWNERS)[number];
+
+export interface ChangeTimelineFilter {
+  owner?: ChangeOwner;
+  fields?: ChangeField[];
+}
+
 export const WEBHOOK_EVENTS = [
   'metadata.changed',
   'rank.dropped',
@@ -328,6 +336,7 @@ export interface RankDroppedPayload {
   to: number | null;
   fromDepth: number;
   toDepth: number;
+  toResultCount?: number | null;
   threshold: number;
   confirmed?: boolean;
 }
@@ -341,6 +350,7 @@ export interface RankImprovedPayload {
   to: number;
   fromDepth: number;
   toDepth: number;
+  fromResultCount?: number | null;
   threshold: number;
   undoesDrop?: boolean;
 }
@@ -356,6 +366,8 @@ export interface RankMilestonePayload {
   to: number | null;
   fromDepth: number;
   toDepth: number;
+  fromResultCount?: number | null;
+  toResultCount?: number | null;
   confirmed?: boolean;
   undoesDrop?: boolean;
 }

@@ -9,27 +9,33 @@ import {
   type AppLocalizationItem,
   type AppLocalizationsResult,
   type AppStoreLocalization,
+  keywordFieldLocalizations,
 } from '@asobeast/shared';
 import { type SecretBox } from '../common/crypto/secret-box';
 import { WorkspaceContext } from '../common/tenancy/workspace-context';
 import { PrismaService } from '../prisma/prisma.service';
+import { isUniqueViolation } from '../prisma/unique-violation';
 import { recordAppLocalizations } from './app-localization-records';
 import { toAppLocalizationItems } from './app-localizations';
 import { loadAppMarkets } from './app-markets';
 import {
   fieldSyncOf,
+  importConnected,
   importStateOf,
   refuseManagedField,
   STORE_IMPORT_FOLLOWING,
   STORE_IMPORT_NEEDED,
 } from './keyword-field-managed';
 import { SECRET_BOX } from '../store-connect/secret-box.provider';
+import { unlessHomeLocalization } from './home-localization-guard';
 import {
+  FieldWriteSupersededError,
   KeywordFieldWriter,
   serializeKeywordField,
 } from './keyword-field-writer';
 import { ensureLocalizedFieldApp, KeywordApp } from './keywords.support';
-import { homeLocalization } from './localization-markets';
+import { LocalizationCapturePending } from './localization-capture-pending';
+import { homeLocalizationOf } from './localization-markets';
 
 export type StoreImportFollow = 'started' | 'following';
 
@@ -51,7 +57,9 @@ const notShipped = (localization: AppStoreLocalization) =>
 
 const notRemovable = (app: KeywordApp, localization: AppStoreLocalization) =>
   new ConflictException(
-    `${APP_STORE_LOCALIZATIONS[localization]} is the default localization of the ${app.country.toUpperCase()} storefront and cannot be removed`,
+    localization === keywordFieldLocalizations(app.country)[0]
+      ? `${APP_STORE_LOCALIZATIONS[localization]} is the default localization of the ${app.country.toUpperCase()} storefront and cannot be removed`
+      : `${APP_STORE_LOCALIZATIONS[localization]} is the language of the home listing and cannot be removed`,
   );
 
 @Injectable()
@@ -60,11 +68,12 @@ export class AppLocalizationsService {
     private readonly prisma: PrismaService,
     private readonly writer: KeywordFieldWriter,
     private readonly workspace: WorkspaceContext,
+    private readonly capturePending: LocalizationCapturePending,
     @Inject(SECRET_BOX) private readonly box: SecretBox | null,
   ) {}
 
   async list(appId: string): Promise<AppLocalizationsResult> {
-    return this.resultOf(await ensureLocalizedFieldApp(this.prisma, appId));
+    return this.withPending(await ensureLocalizedFieldApp(this.prisma, appId));
   }
 
   async startImport(appId: string): Promise<AppLocalizationsResult> {
@@ -72,11 +81,17 @@ export class AppLocalizationsService {
     if ((await this.followApp(app)) === 'following') {
       throw new ConflictException(STORE_IMPORT_FOLLOWING);
     }
-    return this.resultOf(app);
+    return this.withPending(app);
   }
 
   async follow(appId: string): Promise<StoreImportFollow> {
     return this.followApp(await ensureLocalizedFieldApp(this.prisma, appId));
+  }
+
+  async requireImportConnection(): Promise<void> {
+    if (!(await importConnected(this.prisma, this.box))) {
+      throw new ConflictException(STORE_IMPORT_NEEDED);
+    }
   }
 
   private async followApp(app: KeywordApp): Promise<StoreImportFollow> {
@@ -85,19 +100,17 @@ export class AppLocalizationsService {
     if (state !== 'available') {
       throw new ConflictException(STORE_IMPORT_NEEDED);
     }
-    await this.prisma.keywordFieldSync.upsert({
-      where: {
-        appId_workspaceId: {
+    try {
+      await this.prisma.keywordFieldSync.create({
+        data: {
           appId: app.id,
           workspaceId: this.workspace.require('a keyword field import'),
         },
-      },
-      create: {
-        appId: app.id,
-        workspaceId: this.workspace.require('a keyword field import'),
-      },
-      update: {},
-    });
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) return 'following';
+      throw error;
+    }
     return 'started';
   }
 
@@ -141,13 +154,29 @@ export class AppLocalizationsService {
   ): Promise<void> {
     const app = await ensureLocalizedFieldApp(this.prisma, appId);
     await refuseManagedField(this.prisma, this.box, app.id);
-    if (localization === homeLocalization(app.country)) {
+    if (localization === homeLocalizationOf(app)) {
       throw notRemovable(app, localization);
     }
     if (!itemOf(await this.resultOf(app), localization)) {
       throw notShipped(localization);
     }
-    await this.writer.remove(app, localization);
+    try {
+      await this.writer.remove(
+        app,
+        localization,
+        unlessHomeLocalization(app.id, localization),
+      );
+    } catch (error: unknown) {
+      if (error instanceof FieldWriteSupersededError) {
+        throw notRemovable(app, localization);
+      }
+      throw error;
+    }
+  }
+
+  private async withPending(app: KeywordApp): Promise<AppLocalizationsResult> {
+    const pending = await this.capturePending.inHomeMarket(app);
+    return { ...(await this.resultOf(app)), pending };
   }
 
   private async resultOf(app: KeywordApp): Promise<AppLocalizationsResult> {
@@ -169,6 +198,7 @@ export class AppLocalizationsService {
       markets,
       localizations: toAppLocalizationItems({
         home: app.country,
+        defaultLocalization: app.defaultLocalization,
         markets,
         stored,
         fields,

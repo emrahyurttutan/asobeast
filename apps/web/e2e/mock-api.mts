@@ -19,7 +19,11 @@ import {
   SOLO_TEAM_COOKIE,
 } from "./settings-fixtures.mts";
 import { DEEP_CHART_COOKIE, deepChartPage } from "./top-charts-fixtures.mts";
-import { CHANGES_STATE_COOKIE, changesState } from "./changes-fixtures.mts";
+import {
+  CHANGES_STATE_COOKIE,
+  changesState,
+  filteredChanges,
+} from "./changes-fixtures.mts";
 import {
   METADATA_AUDIT_COOKIE,
   metadataAuditVariant,
@@ -28,15 +32,22 @@ import {
   HISTOGRAM_FAILING_COOKIE,
   RATINGS_HISTORY_COOKIE,
   RATINGS_HISTORY_SETS,
+  RIVALS_FAILING_COOKIE,
 } from "./reviews-fixtures.mts";
 import { auditHistoryFor } from "./audit-fixtures.mts";
 import { BREAKDOWNS } from "./keyword-breakdowns.mts";
 import {
   FAIL_CHANGES_COOKIE,
+  SHELF_STATE_COOKIE,
+  shelfPresenceOf,
   withDiscoveryIcons,
 } from "./competitors-fixtures.mts";
 import { analysisOf, visibilityComparedFor } from "./gap-mock.mts";
-import { SERP_HISTORY, serpOnDay } from "./serp-history.mts";
+import {
+  SERP_HISTORY,
+  SERP_STALE_HISTORY,
+  serpOnDay,
+} from "./serp-history.mts";
 import "./keyword-map.mts";
 import "./keyword-insights.mts";
 import { planMockImport } from "./keyword-import.mts";
@@ -68,7 +79,21 @@ import {
   seedInspections,
 } from "./keyword-inspections-mock.mts";
 import { seededInspections } from "./keyword-inspection-fixtures.mts";
-import { funnelFor } from "./store-funnel.mts";
+import { funnelFor, funnelSpikesFor } from "./store-funnel.mts";
+import {
+  COVERAGE_PREVIEW_FAIL_COOKIE,
+  COVERAGE_PREVIEW_MARKETS_COOKIE,
+  mockCoveragePreview,
+  previewMarketsOf,
+} from "./coverage-preview.mts";
+import {
+  listingTargetsOf,
+  resetListingTargets,
+  saveListingTargetsOf,
+  seedListingTargets,
+  storedTargetSlots,
+  TARGETS_FULL_COOKIE,
+} from "./listing-targets.mts";
 import {
   STORE_CONNECT_OFF_COOKIE,
   STORE_CONNECTION_ACTIVE,
@@ -131,6 +156,11 @@ import {
   PL_HISTORY_COOKIE,
   PL_HISTORY_KEYWORD,
   PL_HISTORY_SERIES,
+  NO_APPS_COOKIE,
+  STALE_CAPTURE_COOKIE,
+  NO_APPS_KEYWORD_ID,
+  NO_APPS_DISCOVERY_KEYWORD_ID,
+  NO_APPS_SERIES,
   PROVISIONAL_AUDIT,
   METADATA_AUDIT,
   APP_1_PL_SCREENSHOTS,
@@ -248,6 +278,7 @@ import {
   DELISTED_COOKIE,
   PRICED_REFRESHES,
   manualKeyword,
+  BENCHMARK_ID_PREFIX,
 } from "./fixtures.mts";
 import { portfolioHistoryFor } from "./portfolio-history.mts";
 import {
@@ -273,6 +304,7 @@ import type {
   ReviewReplyPatchRequest,
   KeywordSuggestionStrategy,
   AddAppLocalizationRequest,
+  ListingTargetsRequest,
   AppLocalizationItem,
   AppLocalizationOrigin,
   AppLocalizationsResult,
@@ -314,6 +346,7 @@ import type {
   KeywordAddRequest,
   KeywordFieldResult,
   KeywordImportRequest,
+  CoveragePreviewRequest,
   MetadataAssistantRequest,
   MetadataAssistantResult,
   MetadataAuditResult,
@@ -326,6 +359,7 @@ import type {
   PortfolioSummary,
   AuthStatus,
   RankingSeries,
+  RankingsComparison,
   KeywordBulkRequest,
   KeywordBulkResult,
   KeywordClass,
@@ -340,9 +374,14 @@ import type {
   AppSetupUpdateRequest,
   WorkspaceChecklistUpdateRequest,
   KeywordComparison,
+  KeywordDiscoveryList,
   SerpEntryItem,
   SerpSnapshot,
   StoreImportState,
+  AppFolder,
+  CreateAppFolderRequest,
+  UpdateAppFolderRequest,
+  AssignAppFolderRequest,
 } from "@asobeast/shared";
 import {
   QUERY_BOUNDS,
@@ -362,9 +401,10 @@ import {
   keywordFieldChars,
   parseKeywordField,
   keywordFieldLocalizations,
-  readLocalizations,
+  defaultLocalizationIn,
   APP_STORE_LOCALIZATIONS,
   type AppStoreLocalization,
+  type LocalizationReadRole,
   isAppStoreLocalization,
   SESSION_COOKIE,
   DEFAULT_PORTFOLIO_HISTORY_DAYS,
@@ -394,6 +434,7 @@ import {
   SUPPORT_REASON_MIN_LENGTH,
   type SupportActionResult,
   webhookChannelOf,
+  coveragePreviewOverflow,
 } from "@asobeast/shared";
 import { SETUP_SESSION_COOKIE } from "./setup-session.mts";
 import {
@@ -430,10 +471,14 @@ import {
 } from "./admin-conversion-fixtures.mts";
 
 import {
+  app1RankingsComparison,
   edgeSerpMovers,
+  emptyRankingsComparison,
   RANKINGS_EDGE_COOKIE,
   windowAnnotations,
 } from "./rankings-fixtures.mts";
+const BENCHMARK_RIVAL_PATH = new RegExp(`^/apps/${BENCHMARK_ID_PREFIX}[^/]+/`);
+
 const PORT = Number(process.env.MOCK_API_PORT ?? 4100);
 const ERROR_ID = "err-app";
 const MCP_STREAM_MS = 3_000;
@@ -562,6 +607,21 @@ const SEEDED_ACTIONS = [...ACTIONS, ...CROWDED_ACTIONS];
 const actionEvents: Record<string, ActionEventItem[]> =
   initialActionEvents(SEEDED_ACTIONS);
 const portfolioApps = [...PORTFOLIO.apps, PENDING_PORTFOLIO_APP];
+
+let appFolders: AppFolder[] = [];
+
+function resetAppFolders(): void {
+  appFolders = [];
+  for (const app of apps) {
+    app.folderId = null;
+  }
+  for (const app of portfolioApps) {
+    app.folderId = null;
+  }
+  for (const dataset of Object.values(DATASETS)) {
+    dataset.detail.folderId = null;
+  }
+}
 
 const setupSessions = new Map<string, Map<string, AppSetupState>>();
 
@@ -757,6 +817,7 @@ const ACCOUNT_PLAN: AccountPlan = {
   cancelAtPeriodEnd: false,
   trialEndsAt: null,
   renewsAt: null,
+  scheduledPlan: null,
   upgradeTo: null,
   upgradePath: UPGRADE_PATH,
   limits: SELF_HOSTED_LIMITS,
@@ -909,7 +970,9 @@ function transition(action: ActionItem, body: ActionTransitionBody): void {
 }
 
 function actionDetail(action: ActionItem): ActionDetail {
-  const trend = trendFor(action);
+  const home =
+    DATASETS[action.scope.appId]?.detail.country ?? action.scope.country;
+  const trend = trendFor(action, home);
   return {
     ...action,
     events: actionEvents[action.id] ?? [],
@@ -1091,6 +1154,19 @@ const REVIEW_SETS: Record<string, typeof UPDATE_THEME_REVIEWS> = {
 const hasPolishHistory = (req: IncomingMessage) =>
   hasCookie(req, PL_HISTORY_COOKIE, "1");
 
+const hasNoApps = (req: IncomingMessage) => hasCookie(req, NO_APPS_COOKIE, "1");
+
+function withNoAppsDiscovery(list: KeywordDiscoveryList): KeywordDiscoveryList {
+  return {
+    ...list,
+    items: list.items.map((item) =>
+      item.keywordId === NO_APPS_DISCOVERY_KEYWORD_ID
+        ? { ...item, resultCount: 0 }
+        : item,
+    ),
+  };
+}
+
 function rankingsIn(
   rankings: RankingSeries,
   query: URLSearchParams,
@@ -1166,6 +1242,81 @@ function withinHistoryRange(
       }
       return route.handler(params, req, res);
     },
+  };
+}
+
+function refusingBadQuery(
+  route: Route,
+  refusalOf: (query: URLSearchParams) => string | null,
+): Route {
+  return {
+    ...route,
+    handler: (params, req, res) => {
+      const path = req.url ?? "/";
+      const refusal = refusalOf(new URL(path, "http://localhost").searchParams);
+      if (refusal) return json(res, 400, errorEnvelope(400, path, refusal));
+      return route.handler(params, req, res);
+    },
+  };
+}
+
+function comparisonRefusal(query: URLSearchParams): string | null {
+  const from = query.get("from");
+  const to = query.get("to");
+  if (!from || !to) return null;
+  if (from > to) return "from must not be after to";
+  const maxDays = QUERY_BOUNDS.historyDays.max;
+  return Date.parse(to) - Date.parse(from) > maxDays * DAY_MS
+    ? `Range must not exceed ${maxDays} days`
+    : null;
+}
+
+function rankingsComparisonIn(
+  comparison: RankingsComparison,
+  query: URLSearchParams,
+): RankingsComparison {
+  const resolve = (
+    side: RankingsComparison["from"],
+    asked: string | null,
+  ): RankingsComparison["from"] =>
+    asked === null
+      ? side
+      : {
+          ...side,
+          requested: asked,
+          day: comparison.checkDays.find((day) => day <= asked) ?? null,
+        };
+  const from = resolve(comparison.from, query.get("from"));
+  const to = resolve(comparison.to, query.get("to"));
+  const compared = { ...comparison, from, to };
+  if (from.day !== to.day) return compared;
+  return {
+    ...compared,
+    from: { ...to, requested: from.requested },
+    newKeywords: 0,
+    enteredTopTen: [],
+    leftTopTen: [],
+    newlyRanked: [],
+    noLongerRanked: [],
+  };
+}
+
+function withAnnotationsBetween(
+  comparison: RankingsComparison,
+  appId: string,
+  country: string | null,
+): RankingsComparison {
+  const start = comparison.from.day ?? comparison.from.requested;
+  const end = comparison.to.day ?? comparison.to.requested;
+  return {
+    ...comparison,
+    annotations: [...comparison.annotations, ...appAnnotations].filter(
+      (row) =>
+        row.appId === appId &&
+        row.date >= start &&
+        row.date <= end &&
+        (!country || row.market === null || row.market === country),
+    ),
   };
 }
 
@@ -1540,8 +1691,13 @@ function keywordFieldTarget(
     );
     return undefined;
   }
-  const read = readLocalizations(country);
-  const requested = query.get("localization") ?? read[0];
+  const read = storefrontReadsOf(
+    dataset.detail.id,
+    dataset.detail.country,
+    country,
+  ).map((entry) => entry.localization);
+  const requested =
+    query.get("localization") ?? defaultLocalizationIn(dataset.detail, country);
   const localization = read.find((tag) => tag === requested);
   if (!localization) {
     const names = read.map((tag) => APP_STORE_LOCALIZATIONS[tag]).join(", ");
@@ -1569,18 +1725,48 @@ function trackedMarketsOf(id: string): string[] {
     .map((key) => key.slice(id.length + 1));
 }
 
-const readsTag = (
+function storefrontReadsOf(
+  id: string,
+  home: string,
+  country: string,
+): { localization: AppStoreLocalization; role: LocalizationReadRole }[] {
+  const listed = keywordFieldLocalizations(country).map(
+    (localization, index) => ({
+      localization,
+      role: index === 0 ? ("default" as const) : ("additional" as const),
+    }),
+  );
+  const own = country === home ? homeTagOf(id, home) : listed[0].localization;
+  return listed.some((read) => read.localization === own)
+    ? listed
+    : [{ localization: own, role: "default" as const }, ...listed];
+}
+
+const readerRoleOf = (
+  id: string,
+  home: string,
   country: string,
   localization: AppStoreLocalization,
-): boolean => keywordFieldLocalizations(country).includes(localization);
+): LocalizationReadRole | null =>
+  storefrontReadsOf(id, home, country).find(
+    (read) => read.localization === localization,
+  )?.role ?? null;
+
+const homeOf = (id: string): string => DATASETS[id]?.detail.country ?? "us";
+
+const readsTag = (
+  id: string,
+  country: string,
+  localization: AppStoreLocalization,
+): boolean => readerRoleOf(id, homeOf(id), country, localization) !== null;
 
 function heldByAnotherField(
   id: string,
   country: string,
   phrase: string,
 ): boolean {
-  return keywordFieldLocalizations(country).some((tag) =>
-    keywordFields.get(fieldKey(id, tag))?.includes(phrase),
+  return storefrontReadsOf(id, homeOf(id), country).some(({ localization }) =>
+    keywordFields.get(fieldKey(id, localization))?.includes(phrase),
   );
 }
 
@@ -1603,7 +1789,7 @@ function storeKeywordField(
     keywordFieldTracked.set(trackedKey(id, country), tracked);
   }
   for (const country of trackedMarketsOf(id)) {
-    if (!readsTag(country, localization)) continue;
+    if (!readsTag(id, country, localization)) continue;
     for (const phrase of dropped) {
       if (!heldByAnotherField(id, country, phrase)) {
         keywordFieldTracked.get(trackedKey(id, country))?.delete(phrase);
@@ -1646,6 +1832,7 @@ const shippedLocalizations = new Map<
 >();
 const storeManagedFields = new Map<string, string | null>();
 const storeImportStates = new Map<string, StoreImportState>();
+const pendingLocalizationReads = new Set<string>();
 const seededMarkets = new Map<string, string[]>();
 const fieldRequests = new Map<string, string[]>();
 const loggedRequests = new Map<string, number>();
@@ -1656,6 +1843,42 @@ function countLoggedRequest(kind: string, req: IncomingMessage): void {
   if (token === undefined) return;
   const key = `${kind}:${token}`;
   loggedRequests.set(key, (loggedRequests.get(key) ?? 0) + 1);
+}
+
+function targetsRefusal(
+  dataset: (typeof DATASETS)[string],
+  localization: string,
+): string | null {
+  if (dataset.detail.isCompetitor) {
+    return "A competitor app has no localizations or keyword fields; use its primary app";
+  }
+  if (dataset.detail.store !== "APP_STORE") {
+    return "Target keywords are picked per App Store localization; Google Play has no localizations here";
+  }
+  if (!isAppStoreLocalization(localization)) {
+    return `Unknown App Store localization: ${localization}`;
+  }
+  return null;
+}
+
+function targetsDataset(
+  id: string,
+  localization: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+): (typeof DATASETS)[string] | undefined {
+  const path = req.url ?? "/";
+  const dataset = DATASETS[id];
+  if (!dataset) {
+    json(res, 404, errorEnvelope(404, path, `App ${id} not found`));
+    return undefined;
+  }
+  const refusal = targetsRefusal(dataset, localization);
+  if (refusal !== null) {
+    json(res, 400, errorEnvelope(400, path, refusal));
+    return undefined;
+  }
+  return dataset;
 }
 
 function logFieldRequest(id: string, req: IncomingMessage): void {
@@ -1704,6 +1927,11 @@ function seedLocalizations(id: string, seed: LocalizationSeed): void {
     seed.storeImport ?? (followsStore ? "following" : "available"),
   );
   seededMarkets.set(id, seed.markets ?? []);
+  if (seed.pending === true) {
+    pendingLocalizationReads.add(id);
+  } else {
+    pendingLocalizationReads.delete(id);
+  }
   fieldRequests.delete(id);
 }
 
@@ -1797,7 +2025,7 @@ function localizationItemOf(
 ): AppLocalizationItem {
   const phrases = keywordFields.get(fieldKey(id, localization)) ?? [];
   const origin: AppLocalizationOrigin =
-    localization === keywordFieldLocalizations(home)[0]
+    localization === homeTagOf(id, home)
       ? "home"
       : (shippedLocalizations.get(id)?.get(localization) ?? "manual");
   return {
@@ -1807,21 +2035,21 @@ function localizationItemOf(
     charactersUsed: keywordFieldChars(phrases),
     charactersLimit: KEYWORD_FIELD_CHAR_LIMIT,
     readBy: markets.flatMap((country) => {
-      const index = keywordFieldLocalizations(country).indexOf(localization);
-      return index < 0
-        ? []
-        : [
-            {
-              country,
-              role:
-                index === 0 ? ("default" as const) : ("additional" as const),
-              home: country === home,
-            },
-          ];
+      const role = readerRoleOf(id, home, country, localization);
+      return role === null ? [] : [{ country, role, home: country === home }];
     }),
     updatedAt: phrases.length > 0 ? KEYWORD_FIELD_UPDATED_AT : null,
   };
 }
+
+const homeTagOf = (id: string, home: string): AppStoreLocalization =>
+  defaultLocalizationIn(
+    {
+      country: home,
+      defaultLocalization: DATASETS[id]?.detail.defaultLocalization,
+    },
+    home,
+  );
 
 function shippedTags(id: string, home: string): AppStoreLocalization[] {
   const saved = [...keywordFields.keys()]
@@ -1830,7 +2058,7 @@ function shippedTags(id: string, home: string): AppStoreLocalization[] {
     .filter(isAppStoreLocalization);
   return [
     ...new Set([
-      keywordFieldLocalizations(home)[0],
+      homeTagOf(id, home),
       ...(shippedLocalizations.get(id)?.keys() ?? []),
       ...saved,
     ]),
@@ -1853,6 +2081,7 @@ function localizationsOf(id: string, home: string): AppLocalizationsResult {
         ? null
         : { at: syncedAt, version: "2.4.1", error: null },
     storeImport,
+    pending: pendingLocalizationReads.has(id),
     localizations: items.sort(
       (left, right) =>
         Number(right.origin === "home") - Number(left.origin === "home") ||
@@ -1878,12 +2107,12 @@ function marketReadsOf(
   return {
     country,
     home: country === home,
-    localizations: keywordFieldLocalizations(country).map(
-      (localization, index): MarketLocalizationRead => {
+    localizations: storefrontReadsOf(id, home, country).map(
+      ({ localization, role }): MarketLocalizationRead => {
         const item = shipped.get(localization);
         return {
           localization,
-          role: index === 0 ? "default" : "additional",
+          role,
           shipped: item !== undefined,
           origin: item?.origin ?? null,
           phrases: item?.phrases ?? [],
@@ -1918,10 +2147,7 @@ function detectLocalizations(
 
 function recordShipped(id: string, localization: AppStoreLocalization): void {
   const home = DATASETS[id]?.detail.country;
-  if (
-    home === undefined ||
-    localization === keywordFieldLocalizations(home)[0]
-  ) {
+  if (home === undefined || localization === homeTagOf(id, home)) {
     return;
   }
   if (!keywordFields.has(fieldKey(id, localization))) return;
@@ -1982,7 +2208,7 @@ function trackInRefusal(
     if (!markets.includes(country)) {
       return `${country.toUpperCase()} is not one of this app's markets`;
     }
-    if (!readsTag(country, localization)) {
+    if (!readsTag(id, country, localization)) {
       return `The ${country.toUpperCase()} storefront does not read ${APP_STORE_LOCALIZATIONS[localization]}`;
     }
   }
@@ -3563,6 +3789,159 @@ const routes: Route[] = [
   },
   {
     method: "GET",
+    pattern: /^\/app-folders$/,
+    handler: (_p, _req, res) =>
+      json(
+        res,
+        200,
+        appFolders.map((f) => ({
+          ...f,
+          appCount: apps.filter((a) => a.folderId === f.id).length,
+        })),
+      ),
+  },
+  {
+    method: "POST",
+    pattern: /^\/app-folders$/,
+    handler: (_p, req, res) =>
+      withBody<CreateAppFolderRequest>(req, res, (body) => {
+        const name = body.name?.trim();
+        if (!name || name.length > 100) {
+          return json(
+            res,
+            400,
+            errorEnvelope(400, req.url ?? "/", "Invalid folder name"),
+          );
+        }
+        if (appFolders.some((f) => f.name === name)) {
+          return json(
+            res,
+            409,
+            errorEnvelope(409, req.url ?? "/", "Folder name already exists"),
+          );
+        }
+        const folder: AppFolder = {
+          id: `folder-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name,
+          createdAt: new Date().toISOString(),
+          appCount: 0,
+        };
+        appFolders.push(folder);
+        json(res, 201, folder);
+      }),
+  },
+  {
+    method: "PATCH",
+    pattern: /^\/app-folders\/([^/]+)$/,
+    handler: ([id], req, res) =>
+      withBody<UpdateAppFolderRequest>(req, res, (body) => {
+        const folder = appFolders.find((f) => f.id === id);
+        if (!folder) {
+          return json(
+            res,
+            404,
+            errorEnvelope(404, req.url ?? "/", "Folder not found"),
+          );
+        }
+        const name = body.name?.trim();
+        if (!name || name.length > 100) {
+          return json(
+            res,
+            400,
+            errorEnvelope(400, req.url ?? "/", "Invalid folder name"),
+          );
+        }
+        if (appFolders.some((f) => f.id !== id && f.name === name)) {
+          return json(
+            res,
+            409,
+            errorEnvelope(409, req.url ?? "/", "Folder name already exists"),
+          );
+        }
+        folder.name = name;
+        json(res, 200, {
+          ...folder,
+          appCount: apps.filter((a) => a.folderId === folder.id).length,
+        });
+      }),
+  },
+  {
+    method: "DELETE",
+    pattern: /^\/app-folders\/([^/]+)$/,
+    handler: ([id], req, res) => {
+      const index = appFolders.findIndex((f) => f.id === id);
+      if (index === -1) {
+        return json(
+          res,
+          404,
+          errorEnvelope(404, req.url ?? "/", "Folder not found"),
+        );
+      }
+      appFolders.splice(index, 1);
+      for (const app of apps) {
+        if (app.folderId === id) app.folderId = null;
+      }
+      for (const app of portfolioApps) {
+        if (app.folderId === id) app.folderId = null;
+      }
+      for (const dataset of Object.values(DATASETS)) {
+        if (dataset.detail.folderId === id) dataset.detail.folderId = null;
+      }
+      res.writeHead(204).end();
+    },
+  },
+  {
+    method: "PUT",
+    pattern: /^\/apps\/([^/]+)\/folder$/,
+    handler: ([id], req, res) =>
+      withBody<AssignAppFolderRequest>(req, res, (body) => {
+        const dataset = DATASETS[id];
+        if (!dataset) {
+          return json(
+            res,
+            404,
+            errorEnvelope(404, req.url ?? "/", "App not found"),
+          );
+        }
+        if (dataset.detail.isCompetitor) {
+          return json(
+            res,
+            400,
+            errorEnvelope(
+              400,
+              req.url ?? "/",
+              "Competitors cannot be assigned to folders",
+            ),
+          );
+        }
+        const folderId = body.folderId ?? null;
+        if (folderId !== null && !appFolders.some((f) => f.id === folderId)) {
+          return json(
+            res,
+            404,
+            errorEnvelope(404, req.url ?? "/", "Folder not found"),
+          );
+        }
+        dataset.detail.folderId = folderId;
+        for (const app of apps) {
+          if (app.id === id) app.folderId = folderId;
+        }
+        for (const app of portfolioApps) {
+          if (app.id === id) app.folderId = folderId;
+        }
+        json(res, 200, dataset.detail);
+      }),
+  },
+  {
+    method: "GET",
+    pattern: /^\/__reset\/app-folders$/,
+    handler: (_p, _req, res) => {
+      resetAppFolders();
+      json(res, 200, { reset: true });
+    },
+  },
+  {
+    method: "GET",
     pattern: /^\/store\/search$/,
     handler: (_p, req, res) => {
       const path = req.url ?? "/";
@@ -3956,15 +4335,20 @@ const routes: Route[] = [
     method: "GET",
     pattern: /^\/keywords\/([^/]+)\/serp$/,
     handler: ([keywordId], req, res) => {
-      const history = SERP_HISTORY[keywordId];
-      if (history) {
+      const history =
+        keywordId === NO_APPS_KEYWORD_ID &&
+        hasCookie(req, STALE_CAPTURE_COOKIE, "1")
+          ? SERP_STALE_HISTORY
+          : SERP_HISTORY;
+      const days = history[keywordId];
+      if (days) {
         const date = new URL(req.url ?? "/", "http://mock").searchParams.get(
           "date",
         );
         return json(
           res,
           200,
-          withTrackedCompetitors(keywordId, serpOnDay(history, date)),
+          withTrackedCompetitors(keywordId, serpOnDay(days, date)),
         );
       }
       const snapshot = SERP_SNAPSHOTS[keywordId];
@@ -4099,6 +4483,9 @@ const routes: Route[] = [
             home: true,
             capturedAt: dataset.detail.latestSnapshot?.capturedAt ?? null,
             tracked: true,
+            ...(dataset.detail.defaultLocalization
+              ? { localizations: [dataset.detail.defaultLocalization] }
+              : {}),
           },
         ],
   ),
@@ -4114,6 +4501,9 @@ const routes: Route[] = [
   },
   appRoute(/^\/apps\/([^/]+)\/funnel$/, (dataset, query) =>
     funnelFor(dataset.detail.id, query.get("country")),
+  ),
+  appRoute(/^\/apps\/([^/]+)\/funnel\/spikes$/, (dataset, query) =>
+    funnelSpikesFor(dataset.detail.id, query.get("country")),
   ),
   {
     method: "GET",
@@ -4132,19 +4522,22 @@ const routes: Route[] = [
           errorEnvelope(400, path, DISCOVERY_COMPETITOR_REFUSAL),
         );
       }
+      const discoveries = discoveriesFor(
+        id,
+        dataset.detail.store,
+        new URL(path, "http://localhost").searchParams.get("country"),
+        {
+          pending: hasCookie(req, DISCOVERY_PENDING_COOKIE, "1"),
+          none: hasCookie(req, DISCOVERY_NONE_COOKIE, "1"),
+          unfit: hasCookie(req, DISCOVERY_UNFIT_COOKIE, "1"),
+        },
+      );
       json(
         res,
         200,
-        discoveriesFor(
-          id,
-          dataset.detail.store,
-          new URL(path, "http://localhost").searchParams.get("country"),
-          {
-            pending: hasCookie(req, DISCOVERY_PENDING_COOKIE, "1"),
-            none: hasCookie(req, DISCOVERY_NONE_COOKIE, "1"),
-            unfit: hasCookie(req, DISCOVERY_UNFIT_COOKIE, "1"),
-          },
-        ),
+        id === "app-1" && hasNoApps(req)
+          ? withNoAppsDiscovery(discoveries)
+          : discoveries,
       );
     },
   },
@@ -4392,6 +4785,14 @@ const routes: Route[] = [
       const scoped = country
         ? dataset.keywords.filter((keyword) => keyword.country === country)
         : dataset.keywords;
+      const noAppsScoped =
+        id === "app-1" && hasNoApps(req)
+          ? scoped.map((keyword) =>
+              keyword.keywordId === NO_APPS_KEYWORD_ID
+                ? { ...keyword, latestResultCount: 0 }
+                : keyword,
+            )
+          : scoped;
       const polishHistory =
         id === "app-1" && country === "pl" && hasPolishHistory(req)
           ? [PL_HISTORY_KEYWORD]
@@ -4401,7 +4802,7 @@ const routes: Route[] = [
         200,
         sortKeywords(
           [
-            ...[...scoped, ...polishHistory].map((keyword) =>
+            ...[...noAppsScoped, ...polishHistory].map((keyword) =>
               annotated(id, keyword),
             ),
             ...(id === "app-1" ? firstCheckRows(req) : []),
@@ -4567,6 +4968,79 @@ const routes: Route[] = [
     },
   },
   {
+    method: "POST",
+    pattern: /^\/apps\/([^/]+)\/metadata\/coverage-preview$/,
+    handler: ([id], req, res) => {
+      withBody<CoveragePreviewRequest>(req, res, (body) => {
+        const path = req.url ?? "/";
+        const dataset = DATASETS[id];
+        if (!dataset) {
+          return json(res, 404, errorEnvelope(404, path, "App not found"));
+        }
+        if (dataset.detail.isCompetitor) {
+          return json(
+            res,
+            400,
+            errorEnvelope(
+              400,
+              path,
+              "A competitor app has no draft; draft its primary app instead",
+            ),
+          );
+        }
+        const store = dataset.detail.store;
+        if (
+          store === "GOOGLE_PLAY" &&
+          (body.subtitle !== undefined || body.keywordField !== undefined)
+        ) {
+          return json(
+            res,
+            400,
+            errorEnvelope(
+              400,
+              path,
+              "Google Play has no subtitle or keyword field; draft the short description instead",
+            ),
+          );
+        }
+        const overflow = coveragePreviewOverflow(body);
+        if (overflow) {
+          return json(
+            res,
+            400,
+            errorEnvelope(
+              400,
+              path,
+              `${overflow.field} must be at most ${overflow.limit} characters`,
+            ),
+          );
+        }
+        if (hasCookie(req, COVERAGE_PREVIEW_FAIL_COOKIE, "1")) {
+          return json(res, 500, errorEnvelope(500, path));
+        }
+        const audit = METADATA_AUDITS[id] ?? METADATA_AUDIT;
+        json(
+          res,
+          200,
+          mockCoveragePreview(
+            { ...audit, appId: id, store },
+            dataset.detail.country,
+            body,
+            {
+              previewMarkets: previewMarketsOf(
+                cookieValue(req, COVERAGE_PREVIEW_MARKETS_COOKIE),
+              ),
+              targetSlots:
+                store === "APP_STORE"
+                  ? storedTargetSlots(id, body.localization ?? "en-US")
+                  : [],
+            },
+          ),
+        );
+      });
+    },
+  },
+  {
     method: "GET",
     pattern: /^\/apps\/([^/]+)\/audit$/,
     handler: ([id], req, res) => {
@@ -4713,8 +5187,13 @@ const routes: Route[] = [
   appRoute(
     /^\/apps\/([^/]+)\/changes$/,
     (dataset, query, req) =>
-      changesState(cookieValue(req, CHANGES_STATE_COOKIE)) ??
-      (isPolishListingOf(dataset, query) ? APP_1_PL_CHANGES : dataset.changes),
+      filteredChanges(
+        changesState(cookieValue(req, CHANGES_STATE_COOKIE)) ??
+          (isPolishListingOf(dataset, query)
+            ? APP_1_PL_CHANGES
+            : dataset.changes),
+        query,
+      ),
     (req) => hasCookie(req, FAIL_CHANGES_COOKIE, "1"),
   ),
   appRoute(/^\/apps\/([^/]+)\/changes\/impact$/, (dataset, _query, req) =>
@@ -4769,7 +5248,23 @@ const routes: Route[] = [
           errorEnvelope(404, path, `Keyword ${keywordId} is not tracked`),
         );
       }
-      json(res, 200, breakdown);
+      json(
+        res,
+        200,
+        id === "app-1" && keywordId === NO_APPS_KEYWORD_ID && hasNoApps(req)
+          ? {
+              ...breakdown,
+              apps: breakdown.apps.map((entry) =>
+                entry.ranking && entry.ranking.position === null
+                  ? {
+                      ...entry,
+                      ranking: { ...entry.ranking, resultCount: 0 },
+                    }
+                  : entry,
+              ),
+            }
+          : breakdown,
+      );
     },
   },
   appRoute(/^\/apps\/([^/]+)\/keywords\/compare$/, (dataset, query, req) => {
@@ -4788,13 +5283,22 @@ const routes: Route[] = [
 
   appRoute(
     /^\/apps\/([^/]+)\/rankings$/,
-    (dataset, query, req) =>
-      rankingsIn(
+    (dataset, query, req) => {
+      const base =
         dataset.detail.id === "app-1" && hasPolishHistory(req)
           ? { series: [...dataset.rankings.series, PL_HISTORY_SERIES] }
-          : dataset.rankings,
+          : dataset.rankings;
+      return rankingsIn(
+        dataset.detail.id === "app-1" && hasNoApps(req)
+          ? {
+              series: base.series.map((item) =>
+                item.keywordId === NO_APPS_KEYWORD_ID ? NO_APPS_SERIES : item,
+              ),
+            }
+          : base,
         query,
-      ),
+      );
+    },
     (req) => hasCookie(req, RANKINGS_FAIL_COOKIE, "1"),
   ),
   {
@@ -4905,12 +5409,43 @@ const routes: Route[] = [
     },
     (req) => hasCookie(req, FAIL_ANALYSIS_COOKIE, "1"),
   ),
+  {
+    method: "GET",
+    pattern: /^\/apps\/([^/]+)\/competitors\/shelf-presence$/,
+    handler: ([id], req, res) => {
+      const path = req.url ?? "/";
+      if (hasCookie(req, SHELF_STATE_COOKIE, "fail")) {
+        return json(res, 500, errorEnvelope(500, path));
+      }
+      const dataset = DATASETS[id];
+      if (!dataset) return json(res, 404, errorEnvelope(404, path));
+      if (dataset.detail.store !== "APP_STORE") {
+        return json(res, 400, errorEnvelope(400, path));
+      }
+      json(res, 200, shelfPresenceOf(cookieValue(req, SHELF_STATE_COOKIE)));
+    },
+  },
   withinHistoryRange(
     appRoute(
       /^\/apps\/([^/]+)\/rank-distribution-history$/,
       (dataset) => dataset.rankDistributionHistory,
     ),
     () => QUERY_BOUNDS.historyDays.max,
+  ),
+  refusingBadQuery(
+    appRoute(/^\/apps\/([^/]+)\/rankings\/compare$/, (dataset, query) =>
+      withAnnotationsBetween(
+        rankingsComparisonIn(
+          dataset.detail.id === "app-1"
+            ? app1RankingsComparison()
+            : emptyRankingsComparison(),
+          query,
+        ),
+        dataset.detail.id,
+        query.get("country"),
+      ),
+    ),
+    comparisonRefusal,
   ),
   appRoute(
     /^\/apps\/([^/]+)\/category-ranks$/,
@@ -5109,7 +5644,7 @@ const routes: Route[] = [
       const path = req.url ?? "/";
       const home = app.dataset.detail.country;
       const name = APP_STORE_LOCALIZATIONS[app.tag];
-      if (app.tag === keywordFieldLocalizations(home)[0]) {
+      if (app.tag === homeTagOf(id, home)) {
         return json(
           res,
           409,
@@ -5336,6 +5871,70 @@ const routes: Route[] = [
     },
   },
   {
+    method: "GET",
+    pattern: /^\/apps\/([^/]+)\/localizations\/([^/]+)\/targets$/,
+    handler: ([id, localization], req, res) => {
+      const dataset = targetsDataset(id, localization, req, res);
+      if (!dataset) return;
+      json(
+        res,
+        200,
+        listingTargetsOf({
+          id,
+          localization,
+          home: dataset.detail.country,
+          keywords: dataset.keywords,
+        }),
+      );
+    },
+  },
+  {
+    method: "PUT",
+    pattern: /^\/apps\/([^/]+)\/localizations\/([^/]+)\/targets$/,
+    handler: ([id, localization], req, res) => {
+      withBody<ListingTargetsRequest>(req, res, (body) => {
+        const dataset = targetsDataset(id, localization, req, res);
+        if (!dataset) return;
+        const answer = saveListingTargetsOf(
+          {
+            id,
+            localization,
+            home: dataset.detail.country,
+            keywords: dataset.keywords,
+          },
+          body,
+          hasCookie(req, TARGETS_FULL_COOKIE, "1"),
+        );
+        if (answer.status === 400) {
+          return json(
+            res,
+            400,
+            errorEnvelope(400, req.url ?? "/", answer.message),
+          );
+        }
+        json(res, 200, answer.body);
+      });
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/__seed\/listing-targets\/([^/]+)\/([^/]+)$/,
+    handler: ([id, localization], req, res) => {
+      withBody<{ slots: string[] }>(req, res, ({ slots }) => {
+        seedListingTargets(id, localization, slots);
+        json(res, 200, { seeded: true });
+      });
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/__reset\/listing-targets\/([^/]+)$/,
+    handler: ([id], _req, res) => {
+      resetListingTargets(id);
+      json(res, 200, { reset: true });
+    },
+  },
+  {
     method: "POST",
     pattern: /^\/__seed\/localizations\/([^/]+)$/,
     handler: ([id], req, res) => {
@@ -5367,6 +5966,9 @@ const routes: Route[] = [
       (dataset, _query, req) =>
         RATINGS_HISTORY_SETS[cookieValue(req, RATINGS_HISTORY_COOKIE) ?? ""] ??
         dataset.ratingsHistory,
+      (req) =>
+        hasCookie(req, RIVALS_FAILING_COOKIE, "1") &&
+        BENCHMARK_RIVAL_PATH.test(req.url ?? ""),
     ),
     () => QUERY_BOUNDS.snapshotHistoryDays.max,
   ),

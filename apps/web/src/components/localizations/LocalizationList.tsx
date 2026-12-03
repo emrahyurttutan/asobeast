@@ -8,15 +8,22 @@ import {
 } from "@asobeast/shared";
 import { focusDraftLocalization } from "@/components/metadata/DraftLocalizationSelect";
 import { Accordion } from "@/components/ui/accordion";
-import { openLocalization } from "@/lib/app-localizations";
+import { openLocalization, unlistedHome } from "@/lib/app-localizations";
 import { additionOutcome } from "@/lib/keyword-field-addition";
 import { draftableLocalizations, storefrontRows } from "@/lib/localizations";
 import {
   draftLocaleParser,
   fieldAddParser,
+  fieldFromDraftParser,
   fieldLeftOutParser,
   fieldLocaleParser,
 } from "@/lib/search-params";
+import {
+  DraftedFieldStatus,
+  useDraftedField,
+  useHandoffGenerations,
+} from "./DraftedFieldStatus";
+import { editorKeyOf } from "./handoff-generations";
 import { KeywordFieldAdditionStatus } from "./KeywordFieldAdditionStatus";
 import { LocalizationItem } from "./LocalizationItem";
 
@@ -30,25 +37,38 @@ export function LocalizationList({
   canDraft: boolean;
 }) {
   const [
-    { fieldLocale: requested, fieldAdd: added, fieldLeftOut: leftOut },
+    {
+      fieldLocale: requested,
+      fieldAdd: added,
+      fieldLeftOut: leftOut,
+      fieldFromDraft: fromDraft,
+    },
     setLocalizationQuery,
   ] = useQueryStates({
     fieldLocale: fieldLocaleParser,
     fieldAdd: fieldAddParser,
     fieldLeftOut: fieldLeftOutParser,
+    fieldFromDraft: fieldFromDraftParser,
   });
   const outcome = additionOutcome(result, requested, added, leftOut);
   const proposalTarget =
     outcome?.state === "received" ? outcome.localization : null;
+  const handoff = useDraftedField(
+    id,
+    fromDraft === true ? requested : null,
+    result.storeManaged,
+  );
+  const handoffs = useHandoffGenerations(handoff);
   const settleProposal = () =>
     void setLocalizationQuery(
-      { fieldAdd: null, fieldLeftOut: null },
+      { fieldAdd: null, fieldLeftOut: null, fieldFromDraft: null },
       { history: "replace" },
     );
   const [, setDraftLocale] = useQueryState("draftLocale", draftLocaleParser);
   const draftable = new Set(
     draftableLocalizations(storefrontRows(result.home, result.markets)),
   );
+  const unlisted = unlistedHome(result);
   const draft = (localization: AppStoreLocalization) => {
     void setDraftLocale(localization).then(focusDraftLocalization);
   };
@@ -56,6 +76,7 @@ export function LocalizationList({
   return (
     <>
       {outcome ? <KeywordFieldAdditionStatus outcome={outcome} /> : null}
+      {handoff ? <DraftedFieldStatus handoff={handoff} /> : null}
       <Accordion
         type="single"
         collapsible={result.localizations.length > 1}
@@ -66,6 +87,7 @@ export function LocalizationList({
               fieldLocale: isAppStoreLocalization(next) ? next : null,
               fieldAdd: null,
               fieldLeftOut: null,
+              fieldFromDraft: null,
             },
             { history: "replace" },
           )
@@ -73,6 +95,7 @@ export function LocalizationList({
       >
         {result.localizations.map((item) => {
           const target = item.localization === proposalTarget;
+          const handed = handoff?.localization === item.localization;
           return (
             <LocalizationItem
               key={item.localization}
@@ -84,7 +107,10 @@ export function LocalizationList({
                 canDraft && draftable.has(item.localization) ? draft : null
               }
               proposed={target ? added : null}
-              onProposalSettled={target ? settleProposal : undefined}
+              drafted={handed ? handoff.text : undefined}
+              editorKey={editorKeyOf(handoffs, item.localization)}
+              onProposalSettled={target || handed ? settleProposal : undefined}
+              unlistedIn={item.localization === unlisted ? result.home : null}
             />
           );
         })}
