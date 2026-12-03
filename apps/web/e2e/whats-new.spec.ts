@@ -442,19 +442,30 @@ test.describe("the what's new sidebar item", () => {
   });
 
   test("keeps the version of an entry clear of the site header", async ({
+    context,
     page,
   }) => {
+    await seedSeen(context, "1.0.0");
     await page.setViewportSize({ width: 1512, height: 982 });
     await page.goto("/whats-new");
     await expect(releases(page).first()).toBeVisible();
-    await page.mouse.wheel(0, 500);
+
+    const heights = await releases(page).evaluateAll((articles) =>
+      articles.map((article) => article.getBoundingClientRect().height),
+    );
+    const tallest = releases(page).nth(heights.indexOf(Math.max(...heights)));
+    const top = await tallest.evaluate(
+      (article) => article.getBoundingClientRect().top + window.scrollY,
+    );
+    await page.mouse.wheel(0, top + 500);
     await expect
-      .poll(() => page.evaluate(() => window.scrollY))
-      .toBeGreaterThan(400);
+      .poll(() =>
+        tallest.evaluate((article) => article.getBoundingClientRect().top),
+      )
+      .toBeLessThan(-400);
 
     const header = await page.locator("header").first().boundingBox();
-    const version = await releases(page)
-      .first()
+    const version = await tallest
       .getByRole("heading", { level: 2 })
       .boundingBox();
     expect(header && version).toBeTruthy();
