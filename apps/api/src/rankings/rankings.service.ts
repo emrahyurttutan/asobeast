@@ -11,7 +11,9 @@ import { RankingAlertsService } from './ranking-alerts.service';
 import { DAY_MS, toDateKey, utcToday } from './rankings.support';
 import {
   positionsByStoreAppId,
+  PreviouslyRanked,
   reachedDepth,
+  recheckCandidates,
   SerpCapture,
 } from './serp-capture';
 import { SerpSnapshotDay } from './serp-movers';
@@ -19,8 +21,7 @@ import { topTenOf } from './top-ten';
 
 const HISTORY_DAYS = 30;
 
-interface RankedApp {
-  storeAppId: string;
+interface RankedApp extends PreviouslyRanked {
   workspaceId: string;
 }
 
@@ -41,6 +42,7 @@ interface RecordInput {
   date: Date;
   positionByStoreAppId: Map<string, number>;
   depth: number;
+  resultCount: number | null;
   primaryNames: Map<string, string | null>;
   competitorsOf: Map<string, CompetitorRef[]>;
 }
@@ -65,10 +67,11 @@ export class RankingsService {
       return;
     }
 
+    const date = utcToday();
     const tracked =
       await this.crossTenant.becauseThisWorkIsNotOwnedByOneWorkspace(
         'one search serves every workspace tracking the phrase in that market',
-        () => this.trackedApps(keywordId, keyword.store),
+        () => this.trackedApps(keywordId, keyword.store, date),
       );
     const { apps, primaryNames, competitorsOf } = await this.collectableFor(
       tracked,
@@ -78,12 +81,16 @@ export class RankingsService {
       return;
     }
 
-    const results = await this.capture.search(keyword, finalAttempt);
-    if (!results) return;
+    const answer = await this.capture.search(
+      keyword,
+      finalAttempt,
+      recheckCandidates(apps.values()),
+    );
+    if (!answer) return;
+    const { results, resultCount } = answer;
 
     const positionByStoreAppId = positionsByStoreAppId(results);
     const depth = reachedDepth(results);
-    const date = utcToday();
     const baseline = await this.rankingAlerts.entrantBaseline(keywordId, date);
     const entries = await this.capture.store(keywordId, date, results);
 
@@ -104,6 +111,7 @@ export class RankingsService {
           date,
           positionByStoreAppId,
           depth,
+          resultCount,
           primaryNames,
           competitorsOf,
         });
@@ -140,8 +148,15 @@ export class RankingsService {
   }
 
   private async recordPositions(input: RecordInput): Promise<void> {
-    const { owned, keyword, date, positionByStoreAppId, depth, primaryNames } =
-      input;
+    const {
+      owned,
+      keyword,
+      date,
+      positionByStoreAppId,
+      depth,
+      resultCount,
+      primaryNames,
+    } = input;
     const captures = new Map<string, RankCapture>();
     for (const [appId, { storeAppId, workspaceId }] of owned) {
       const position = positionByStoreAppId.get(storeAppId) ?? null;
@@ -158,8 +173,9 @@ export class RankingsService {
           date,
           position,
           depth,
+          resultCount,
         },
-        update: { position, depth },
+        update: { position, depth, resultCount },
       });
 
       const changed = existing === null || existing.position !== position;
@@ -169,7 +185,7 @@ export class RankingsService {
           { id: appId, name: primaryNames.get(appId) ?? null },
           keyword,
           date,
-          { position, depth },
+          { position, depth, resultCount },
         );
       }
     }
@@ -193,6 +209,7 @@ export class RankingsService {
         keyword: input.keyword,
         date: input.date,
         depth: input.depth,
+        resultCount: input.resultCount,
         capture,
         competitors,
       });
@@ -202,7 +219,12 @@ export class RankingsService {
   private async trackedApps(
     keywordId: string,
     store: Store,
+    date: Date,
   ): Promise<TrackedApps> {
+    const previousCheck = {
+      where: { keywordId, date: new Date(date.getTime() - DAY_MS) },
+      select: { position: true },
+    } satisfies Prisma.App$rankingsArgs;
     const tracked = await this.prisma.trackedKeyword.findMany({
       where: { keywordId, active: true, app: { store } },
       select: {
@@ -212,12 +234,14 @@ export class RankingsService {
             name: true,
             storeAppId: true,
             workspaceId: true,
+            rankings: previousCheck,
             competitors: {
               select: {
                 id: true,
                 name: true,
                 storeAppId: true,
                 workspaceId: true,
+                rankings: previousCheck,
               },
             },
           },
@@ -229,20 +253,14 @@ export class RankingsService {
     const primaryNames = new Map<string, string | null>();
     const competitorsOf = new Map<string, CompetitorRef[]>();
     for (const { app } of tracked) {
-      apps.set(app.id, {
-        storeAppId: app.storeAppId,
-        workspaceId: app.workspaceId,
-      });
+      apps.set(app.id, rankedApp(app));
       primaryNames.set(app.id, app.name);
       competitorsOf.set(
         app.id,
         app.competitors.map(({ id, name }) => ({ id, name })),
       );
       for (const competitor of app.competitors) {
-        apps.set(competitor.id, {
-          storeAppId: competitor.storeAppId,
-          workspaceId: competitor.workspaceId,
-        });
+        apps.set(competitor.id, rankedApp(competitor));
       }
     }
     return { apps, primaryNames, competitorsOf };
@@ -281,7 +299,12 @@ export class RankingsService {
             rankings: {
               where: { appId, date: { gte: from, lte: to } },
               orderBy: { date: 'asc' },
-              select: { date: true, position: true, depth: true },
+              select: {
+                date: true,
+                position: true,
+                depth: true,
+                resultCount: true,
+              },
             },
           },
         },
@@ -298,6 +321,7 @@ export class RankingsService {
           date: toDateKey(ranking.date),
           position: ranking.position,
           depth: ranking.depth,
+          resultCount: ranking.resultCount,
         })),
       })),
     };
@@ -313,6 +337,16 @@ export class RankingsService {
     }
   }
 }
+
+const rankedApp = (app: {
+  storeAppId: string;
+  workspaceId: string;
+  rankings: { position: number | null }[];
+}): RankedApp => ({
+  storeAppId: app.storeAppId,
+  workspaceId: app.workspaceId,
+  previousPosition: app.rankings[0]?.position ?? null,
+});
 
 function groupByWorkspace(
   apps: Map<string, RankedApp>,

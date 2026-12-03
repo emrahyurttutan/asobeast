@@ -8,12 +8,10 @@ import {
   parseKeywordField,
   type TrackedKeywordItem,
 } from '@asobeast/shared';
+import { storedLocalization } from '../apps/listing';
 import type { ListingTexts } from '../apps/listing-texts';
-import type {
-  AuditListings,
-  JudgedCoverageRow,
-  MetadataSources,
-} from './metadata.service';
+import type { CoverageSources } from './keyword-coverage-judge';
+import type { DraftSources, JudgedCoverageRow } from './listing-draft-sources';
 
 const EMPTY_TEXTS: ListingTexts = {
   id: 'draft',
@@ -45,18 +43,24 @@ export function draftTexts(
 }
 
 function draftListings(
-  read: AuditListings,
-  market: string,
-  localization: string | null,
+  sources: DraftSources,
   view: ListingTexts,
-): AuditListings {
+): CoverageSources {
+  const { app, market, coverage } = sources;
+  const localization = storedLocalization(app, market, sources.localization);
   if (localization === null) {
-    return { ...read, listings: new Map(read.listings).set(market, view) };
+    return {
+      ...coverage,
+      listings: new Map(coverage.listings).set(market, view),
+    };
   }
-  const entries = (read.localized.get(market) ?? []).map((entry) =>
+  const entries = (coverage.localized.get(market) ?? []).map((entry) =>
     entry.localization === localization ? { ...entry, texts: view } : entry,
   );
-  return { ...read, localized: new Map(read.localized).set(market, entries) };
+  return {
+    ...coverage,
+    localized: new Map(coverage.localized).set(market, entries),
+  };
 }
 
 export function draftKeywordPhrases(
@@ -68,22 +72,17 @@ export function draftKeywordPhrases(
 }
 
 export function applyDraft(
-  sources: MetadataSources,
+  sources: DraftSources,
   draft: ListingDraftTexts,
-): MetadataSources {
-  const view = draftTexts(sources.read.view, draft);
-  const read = {
-    ...draftListings(sources.read, sources.market, sources.localization, view),
-    view,
-  };
+): DraftSources {
+  const view = draftTexts(sources.view, draft);
+  const listings = draftListings(sources, view);
   const phrases = draftKeywordPhrases(draft);
   const keywordFields =
-    phrases === undefined ||
-    sources.app.store !== Store.APP_STORE ||
-    sources.viewLocalization === undefined
-      ? sources.keywordFields
-      : new Map(sources.keywordFields).set(sources.viewLocalization, phrases);
-  return { ...sources, read, keywordFields };
+    phrases === undefined || sources.app.store !== Store.APP_STORE
+      ? listings.keywordFields
+      : new Map(listings.keywordFields).set(sources.viewLocalization, phrases);
+  return { ...sources, view, coverage: { ...listings, keywordFields } };
 }
 
 const coveringFields = (row: JudgedCoverageRow): MetadataField[] => [

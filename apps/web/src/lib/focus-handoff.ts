@@ -238,7 +238,7 @@ export function useFocusGroupClaim(
   return group;
 }
 
-const RETRY_CONTAINER = `${CARD}, [role="dialog"], section`;
+const RECOVERY_CONTAINER = `${CARD}, [role="dialog"], section`;
 
 export function recoveryCandidates(container: Element | null): HTMLElement[] {
   if (!container?.isConnected) return [];
@@ -273,22 +273,35 @@ export function focusFirstAvailable(
 export function recoverFocusIn(
   container: Element | null,
   root: FocusRoot = document,
+  fallback: HTMLElement | null = null,
 ): HTMLElement | undefined {
   if (!focusIsLost(root)) return undefined;
-  return focusFirstAvailable(recoveryCandidates(container), root);
+  const candidates = recoveryCandidates(container);
+  return focusFirstAvailable(
+    fallback ? [...candidates, fallback] : candidates,
+    root,
+  );
 }
 
-export function useRetryRecoveryFocus(): RefObject<HTMLButtonElement | null> {
-  const retry = useRef<HTMLButtonElement>(null);
+export function useRemovalFocusRecovery<T extends HTMLElement>(
+  fallbackId?: string,
+): RefObject<T | null> {
+  const control = useRef<T>(null);
 
   useLayoutEffect(() => {
-    const button = retry.current;
-    const container = button?.closest(RETRY_CONTAINER) ?? null;
+    const element = control.current;
+    const container = element?.closest(RECOVERY_CONTAINER) ?? null;
     return () => {
-      if (!button || document.activeElement !== button) return;
-      queueMicrotask(() => recoverFocusIn(container));
+      if (!element || document.activeElement !== element) return;
+      queueMicrotask(() =>
+        recoverFocusIn(
+          container,
+          document,
+          fallbackId ? document.getElementById(fallbackId) : null,
+        ),
+      );
     };
-  }, []);
+  }, [fallbackId]);
 
-  return retry;
+  return control;
 }

@@ -11,6 +11,11 @@ export const EMPTY_ANSWER_RETRIES: Record<Store, number> = {
   GOOGLE_PLAY: 0,
 };
 
+export const EMPTY_SEARCH_CONFIRMATIONS: Record<Store, number> = {
+  APP_STORE: EMPTY_ANSWER_RETRIES.APP_STORE,
+  GOOGLE_PLAY: 1,
+};
+
 export const EMPTY_ANSWER_RETRY_DELAY_MS = 4000;
 
 export function isImplausiblyEmpty(input: {
@@ -36,6 +41,25 @@ export async function askAgainWhileEmpty<T>(
     results = await ask();
   }
   return results;
+}
+
+export async function confirmEmptyAnswer<T>(
+  ask: () => Promise<T[]>,
+  retries: number,
+): Promise<{ confirmed: boolean; results: T[] }> {
+  for (let retry = 0; retry < retries; retry++) {
+    await new Promise((resolve) =>
+      setTimeout(resolve, EMPTY_ANSWER_RETRY_DELAY_MS),
+    );
+    let results: T[];
+    try {
+      results = await ask();
+    } catch {
+      continue;
+    }
+    return { confirmed: true, results };
+  }
+  return { confirmed: false, results: [] };
 }
 
 interface LastAttempt<T> {

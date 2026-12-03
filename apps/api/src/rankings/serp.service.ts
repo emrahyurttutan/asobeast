@@ -12,14 +12,21 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { SerpMoversQueryDto } from './dto/serp-movers-query.dto';
 import { SerpQueryDto } from './dto/serp-query.dto';
+import { followedSecondLines } from './followed-second-lines';
 import {
   appsByStoreAppId,
   DAY_MS,
+  FollowedApp,
+  FollowedRecord,
+  followedRecords,
+  preferredRecords,
   toDateKey,
+  utcDay,
   utcToday,
 } from './rankings.support';
 import { serpExits, serpMovement } from './serp-history';
 import { detectEntrants, SerpSnapshotDay } from './serp-movers';
+import { listingJudge } from './serp-listing-judge';
 import { titleJudge } from './serp-title-match';
 import { TOP_TEN_ROWS } from './top-ten';
 
@@ -28,7 +35,15 @@ type SerpRole = Pick<SerpEntryItem, 'appId' | 'isCompetitor'>;
 const MOVERS_LIMIT = 50;
 const SERP_DATE_LIMIT = 365;
 
-const utcDay = (date: string) => new Date(`${date}T00:00:00.000Z`);
+const roleIn =
+  (known: Map<string, FollowedApp>) =>
+  (storeAppId: string): SerpRole => {
+    const app = known.get(storeAppId);
+    return {
+      appId: app?.id ?? null,
+      isCompetitor: app?.isCompetitor ?? false,
+    };
+  };
 
 interface SerpEntrant {
   date: string;
@@ -67,8 +82,13 @@ export class SerpService {
     );
     const entries = serpMovement(rows, earlier);
     const exits = serpExits(rows, earlier);
-    const roleOf = await this.rolesOf(keyword, [...rows, ...exits]);
+    const records = await followedRecords(this.prisma, keyword.store, [
+      ...new Set([...rows, ...exits].map((row) => row.storeAppId)),
+    ]);
+    const roleOf = roleIn(preferredRecords(records, keyword.country));
+    const secondLines = await this.secondLinesOf(keyword, rows, records, shown);
     const judgeTitle = titleJudge(keyword.text);
+    const judgeListing = listingJudge(keyword.store, keyword.text, secondLines);
 
     return {
       keywordId,
@@ -84,6 +104,7 @@ export class SerpService {
         ...roleOf(entry.storeAppId),
         iconUrl: entry.iconUrl,
         ...judgeTitle(entry.title),
+        ...judgeListing(entry),
         previous: entry.previous,
         delta: entry.delta,
         movement: entry.movement,
@@ -113,23 +134,20 @@ export class SerpService {
     return { rows, comparedTo, earlier };
   }
 
-  private async rolesOf(
+  private secondLinesOf(
     keyword: AuthorizedKeyword,
     rows: { storeAppId: string }[],
-  ): Promise<(storeAppId: string) => SerpRole> {
-    const known = await appsByStoreAppId(
+    records: readonly FollowedRecord[],
+    shown: string,
+  ): Promise<Map<string, string | null>> {
+    const shownIds = new Set(rows.map((row) => row.storeAppId));
+    return followedSecondLines(
       this.prisma,
       keyword.store,
+      records.filter((record) => shownIds.has(record.storeAppId)),
       keyword.country,
-      [...new Set(rows.map((row) => row.storeAppId))],
+      shown,
     );
-    return (storeAppId) => {
-      const app = known.get(storeAppId);
-      return {
-        appId: app?.id ?? null,
-        isCompetitor: app?.isCompetitor ?? false,
-      };
-    };
   }
 
   private async capturedDates(keywordId: string): Promise<string[]> {

@@ -96,6 +96,28 @@ describe("rankingLabel", () => {
       "#4",
     );
   });
+
+  it("says No apps when the search listed none", () => {
+    expect(
+      rankingLabel({
+        position: null,
+        depth: 200,
+        date: "2026-10-18",
+        resultCount: 0,
+      }),
+    ).toBe("No apps");
+  });
+
+  it("keeps the bound for a row written before the count existed", () => {
+    expect(
+      rankingLabel({
+        position: null,
+        depth: 200,
+        date: "2026-10-18",
+        resultCount: null,
+      }),
+    ).toBe(">200");
+  });
 });
 
 describe("placementPhrase", () => {
@@ -302,5 +324,14 @@ describe("ratingLine", () => {
     expect(
       ratingLine(app({ average: 4.2, count: 300, country: "gb" }), "us"),
     ).toBe("Rating 4.2 from 300 ratings (United Kingdom listing)");
+  });
+
+  it("says an app nobody has rated has no ratings yet", () => {
+    expect(
+      ratingLine(app({ average: null, count: 0, country: "us" }), "us"),
+    ).toBe("No ratings yet");
+    expect(
+      ratingLine(app({ average: null, count: 0, country: "gb" }), "us"),
+    ).toBe("No ratings yet (United Kingdom listing)");
   });
 });

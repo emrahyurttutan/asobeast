@@ -1,10 +1,11 @@
 import {
-  CHANGE_FIELD_LABELS,
+  listsNoApps,
+  NO_APPS_SENTENCE,
   type ChangeEventItem,
   type ChangeField,
   type TrackedKeywordItem,
 } from "@asobeast/shared";
-import { MIN_TREND_POINTS } from "@/components/charts/ChartStates";
+import { MIN_TREND_POINTS } from "@/lib/trend-points";
 import { hasCheck, type RankingChartData } from "@/components/charts/pivot";
 import { formatDayMonth } from "@/lib/format";
 import type { RangePreset } from "@/lib/ranges";
@@ -44,10 +45,18 @@ export function historyView(
     );
   }
   if (checked.every((index) => positionOn(chart, index) === null)) {
-    const deepest = Math.max(
-      ...checked.map((index) => chart.depths[index]?.[seriesOf(chart)] ?? 0),
-    );
-    notes.push(`Not in the top ${deepest} in this range`);
+    if (
+      checked.every((index) =>
+        listsNoApps(chart.resultCounts[index]?.[seriesOf(chart)]),
+      )
+    ) {
+      notes.push(`${NO_APPS_SENTENCE} on every checked day`);
+    } else {
+      const deepest = Math.max(
+        ...checked.map((index) => chart.depths[index]?.[seriesOf(chart)] ?? 0),
+      );
+      notes.push(`Not in the top ${deepest} in this range`);
+    }
   }
   if (!keyword.active) notes.push(pausedNote(keyword));
   return { kind: "chart", line, notes };
@@ -80,9 +89,6 @@ export function changeSincePrevious(
   if (before === null || now === null) return null;
   return { day: String(chart.rows[previous]?.date), places: before - now };
 }
-
-export const changedFieldsLabel = (fields: readonly ChangeField[]) =>
-  fields.map((field) => CHANGE_FIELD_LABELS[field]).join(", ");
 
 export function movementLine(places: number, day: string): string {
   const since = `since ${formatDayMonth(day)}`;

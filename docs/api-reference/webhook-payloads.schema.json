@@ -228,6 +228,12 @@
         "toDepth": {
           "type": "number"
         },
+        "toResultCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "threshold": {
           "type": "number"
         },
@@ -328,6 +334,12 @@
         "toDepth": {
           "type": "number"
         },
+        "fromResultCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "threshold": {
           "type": "number"
         },
@@ -413,6 +425,18 @@
         },
         "toDepth": {
           "type": "number"
+        },
+        "fromResultCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "toResultCount": {
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "confirmed": {
           "type": "boolean"
@@ -1277,6 +1301,18 @@
         },
         "toDepth": {
           "type": "number"
+        },
+        "fromResultCount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "toResultCount": {
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [

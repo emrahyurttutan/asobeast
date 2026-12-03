@@ -109,6 +109,7 @@ export const EnvSchema = z.object({
   RETENTION_RANKINGS_DAYS: z.coerce.number().int().min(0).default(365),
   RETENTION_SERP_DAYS: z.coerce.number().int().min(0).default(90),
   RETENTION_SERP_DEEP_DAYS: z.coerce.number().int().min(0).default(30),
+  RETENTION_SHELF_DAYS: z.coerce.number().int().min(0).default(365),
   RETENTION_SNAPSHOTS_DAYS: z.coerce.number().int().min(0).default(180),
   RETENTION_CATEGORY_RANKS_DAYS: z.coerce.number().int().min(0).default(365),
   RETENTION_CHARTS_DAYS: z.coerce.number().int().min(0).default(365),
@@ -152,6 +153,7 @@ export const EnvSchema = z.object({
   CRON_AUDIT: cronPattern('0 6 * * *'),
   CRON_LOCALIZATION_SWEEP: optionalCronPattern('0 7 * * 1'),
   CRON_DISCOVERY: optionalCronPattern('30 7 * * 1'),
+  CRON_STORE_INDEX: optionalCronPattern('30 0 * * *'),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: z

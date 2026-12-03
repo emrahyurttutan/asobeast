@@ -2,6 +2,8 @@ import type { Page } from "@playwright/test";
 import { settleAnimations } from "./dialog.mts";
 import { pressFromKeyboard } from "./held-request.mts";
 import { hydrated } from "./hydrated.mts";
+import { NO_APPS_COOKIE } from "./fixtures.mts";
+import { seedCookies } from "./routes.mts";
 import { expect, test } from "./session.mts";
 
 const KEYWORDS = "/apps/app-1/keywords";
@@ -146,12 +148,43 @@ test("the sheet says when the store showed no apps", async ({ page }) => {
   const dialog = sheet(page, "study timer");
 
   await expect(
-    dialog.getByText(/^The store showed no apps for this keyword on /),
+    dialog.getByText(/^The store lists no apps for this search on /),
   ).toBeVisible();
   await expect(dialog.getByText(/below the top 0/)).toHaveCount(0);
   await expect(
     dialog.getByRole("button", { name: "All results and earlier days" }),
   ).toBeVisible();
+});
+
+test("the sheet says when nothing was listed and not that it is unchecked", async ({
+  page,
+  context,
+}) => {
+  await seedCookies(context, { [NO_APPS_COOKIE]: "1" });
+  await page.route("**/api/backend/keywords/kw-4/serp**", (route) =>
+    route.fulfill({
+      json: {
+        keywordId: "kw-4",
+        text: "productivity app",
+        date: null,
+        entries: [],
+        comparedTo: null,
+        exits: [],
+        dates: [],
+      },
+    }),
+  );
+  await page.goto(`${KEYWORDS}?keyword=kw-4`);
+  const dialog = sheet(page, "productivity app");
+
+  await expect(
+    dialog.getByText("The store lists no apps for this search."),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText(
+      "Not checked yet. The search results appear after the next daily check.",
+    ),
+  ).toHaveCount(0);
 });
 
 test("all results opens the search results and closing them returns to the sheet", async ({
@@ -174,6 +207,65 @@ test("all results opens the search results and closing them returns to the sheet
   await expect(results).toHaveCount(0);
   await expect(page).not.toHaveURL(/serp=/);
   await expect(dialog).toBeVisible();
+});
+
+const serpOpener = (page: Page, keyword: string) =>
+  page.getByRole("button", {
+    name: `View search results for ${keyword}`,
+    exact: true,
+  });
+
+const searchResults = (page: Page) =>
+  page.getByRole("dialog", { name: "Search results" });
+
+test("back closes the search results sheet and stays on the keywords page", async ({
+  page,
+}) => {
+  await page.goto("/apps/app-1");
+  await page.goto(KEYWORDS);
+  await (await hydrated(serpOpener(page, "study timer"))).click();
+  await expect(page).toHaveURL(/serp=kw-3/);
+  await expect(searchResults(page)).toBeVisible();
+
+  await page.goBack();
+
+  await expect(searchResults(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/apps\/app-1\/keywords$/);
+});
+
+test("closing the search results sheet leaves no extra history stop", async ({
+  page,
+}) => {
+  await page.goto("/apps/app-1");
+  await page.goto(KEYWORDS);
+  await (await hydrated(serpOpener(page, "study timer"))).click();
+  const results = searchResults(page);
+  await results.getByRole("button", { name: "Previous captured day" }).click();
+  await expect(page).toHaveURL(/serpDate=/);
+
+  await results.getByRole("button", { name: "Close" }).click();
+  await expect(results).toHaveCount(0);
+  await expect(page).toHaveURL(/\/apps\/app-1\/keywords$/);
+  await page.goBack();
+
+  await expect(page).toHaveURL(/\/apps\/app-1$/);
+});
+
+test("back from the search results of a keyword sheet returns to the keyword sheet", async ({
+  page,
+}) => {
+  await page.goto(KEYWORDS);
+  await (await hydrated(opener(page, "study timer"))).click();
+  await sheet(page, "study timer")
+    .getByRole("button", { name: "All results and earlier days" })
+    .click();
+  await expect(searchResults(page)).toBeVisible();
+
+  await page.goBack();
+
+  await expect(searchResults(page)).toHaveCount(0);
+  await expect(sheet(page, "study timer")).toBeVisible();
+  await expect(page).toHaveURL(/keyword=kw-3$/);
 });
 
 test("back leaves the page once the sheet was closed", async ({ page }) => {

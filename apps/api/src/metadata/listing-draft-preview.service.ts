@@ -11,10 +11,12 @@ import { AuditDraftScorer } from '../audit/audit-draft-scorer';
 import { keywordFieldOf } from './listing-surfaces';
 import { applyDraft, draftImpacts } from './listing-draft';
 import {
+  draftCoverageRows,
+  draftFieldAudits,
+  DraftSources,
   JudgedCoverageRow,
-  MetadataService,
-  MetadataSources,
-} from './metadata.service';
+  ListingDraftSources,
+} from './listing-draft-sources';
 
 const STORE_ONLY_FIELDS: Record<Store, readonly ListingDraftField[]> = {
   [Store.APP_STORE]: ['shortDescription'],
@@ -58,7 +60,7 @@ export function assertDraftFits(
 @Injectable()
 export class ListingDraftPreviewService {
   constructor(
-    private readonly metadata: MetadataService,
+    private readonly loader: ListingDraftSources,
     private readonly scorer: AuditDraftScorer,
   ) {}
 
@@ -68,18 +70,14 @@ export class ListingDraftPreviewService {
   ): Promise<ListingDraftPreview> {
     const localization = request.localization ?? null;
     const draft = draftOf(request);
-    const { store } = await this.metadata.ensureApp(appId);
-    assertDraftFits(store, draft, localization);
-    const sources = await this.metadata.sources(
-      appId,
-      request.country,
-      localization,
-    );
+    const app = await this.loader.app(appId);
+    assertDraftFits(app.store, draft, localization);
+    const sources = await this.loader.load(app, request.country, localization);
     const drafted = applyDraft(sources, draft);
-    const after = this.metadata.coverageOf(drafted);
+    const after = draftCoverageRows(drafted);
     const keywords = draftImpacts(
       sources.active,
-      this.metadata.coverageOf(sources),
+      draftCoverageRows(sources),
       after,
       sources.market,
     );
@@ -88,7 +86,7 @@ export class ListingDraftPreviewService {
       store: sources.app.store,
       country: sources.market,
       ...(localization === null ? {} : { localization }),
-      fields: this.metadata.fieldsOf(drafted),
+      fields: draftFieldAudits(drafted),
       keywords,
       atRisk: keywords.filter((keyword) => keyword.atRisk).length,
       score: await this.scoreOf(drafted, after),
@@ -96,15 +94,15 @@ export class ListingDraftPreviewService {
   }
 
   private scoreOf(
-    drafted: MetadataSources,
+    drafted: DraftSources,
     after: readonly JudgedCoverageRow[],
   ): Promise<ListingDraftScore> | null {
-    const { app, market, localization, read, keywordFields } = drafted;
+    const { app, market, localization, view, coverage } = drafted;
     if (market !== app.country || localization !== null) return null;
-    const view = read.view;
     const keywordField =
       app.store === Store.APP_STORE
-        ? keywordFieldOf(keywordFields, drafted.viewLocalization) || null
+        ? keywordFieldOf(coverage.keywordFields, drafted.viewLocalization) ||
+          null
         : null;
     return this.scorer.score(
       app.id,

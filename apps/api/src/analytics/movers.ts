@@ -1,6 +1,7 @@
-import { isRanked, KeywordMover, KeywordMovers } from '@asobeast/shared';
-import { addDays, Ranking, rankingAt, TrackedRow } from './analytics.support';
+import { KeywordMover, KeywordMovers } from '@asobeast/shared';
+import { addDays, rankingAt, TrackedRow } from './analytics.support';
 import { baselineCheck } from './baseline';
+import { checkPairs } from './check-pairs';
 
 const MOVER_WINDOW_DAYS = 7;
 const MOVER_LIMIT = 5;
@@ -28,16 +29,26 @@ export function rankedMovers(
   const up: RankedMover[] = [];
   const down: RankedMover[] = [];
 
-  for (const row of rows) {
-    const toCapture = rankingAt(row.keyword.rankings, referenceDate);
-    const fromCapture = baselineCheck(row.keyword.rankings, target);
-    if (!toCapture || !fromCapture) {
+  const pairs = checkPairs(
+    rows,
+    (rankings) => baselineCheck(rankings, target),
+    (rankings) => rankingAt(rankings, referenceDate),
+  );
+
+  for (const { row, from: fromCheck, to: toCheck } of pairs) {
+    if (!toCheck || !fromCheck) {
       continue;
     }
-    const to = rankedPosition(toCapture);
-    const from = rankedPosition(fromCapture);
-    const { depth: toDepth } = toCapture;
-    const { depth: fromDepth } = fromCapture;
+    const {
+      position: to,
+      depth: toDepth,
+      resultCount: toResultCount,
+    } = toCheck;
+    const {
+      position: from,
+      depth: fromDepth,
+      resultCount: fromResultCount,
+    } = fromCheck;
     const change = (from ?? UNRANKED_RANK) - (to ?? UNRANKED_RANK);
     const mover: RankedMover = {
       keywordId: row.keywordId,
@@ -45,8 +56,10 @@ export function rankedMovers(
       country: row.keyword.country,
       from,
       fromDepth,
+      fromResultCount,
       to,
       toDepth,
+      toResultCount,
       change,
     };
     if (to !== null && change > 0) {
@@ -73,14 +86,13 @@ export function movers(
   };
 }
 
-const rankedPosition = (capture: Ranking): number | null =>
-  isRanked(capture.position) ? capture.position : null;
-
 const strip = (mover: RankedMover): KeywordMover => ({
   keywordId: mover.keywordId,
   text: mover.text,
   from: mover.from,
   fromDepth: mover.fromDepth,
+  fromResultCount: mover.fromResultCount,
   to: mover.to,
   toDepth: mover.toDepth,
+  toResultCount: mover.toResultCount,
 });

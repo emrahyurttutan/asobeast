@@ -20,6 +20,10 @@ import {
 } from '@asobeast/shared';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import {
+  emptyStar,
+  starCountsOf,
+} from '../src/store-providers/star-counts.fixture';
 import { testDb } from './helpers/test-db';
 import { ownerAgent, useCookies } from './helpers/session';
 import { addDays } from '../src/analytics/days';
@@ -300,6 +304,96 @@ describe('AnalyticsController (e2e)', () => {
     expect(summary.trackedKeywords).toBe(4);
     expect(summary.competitors).toBe(0);
     expect(summary.lastRefreshAt).toBe(D0.toISOString());
+  });
+
+  it('carries the result counts of both compared rankings on the movers', async () => {
+    const id = await seed();
+    const counted = await prisma.keyword.create({
+      data: { text: 'counted habit', store: Store.APP_STORE, country: 'us' },
+    });
+    await prisma.trackedKeyword.create({
+      data: {
+        appId: id,
+        keywordId: counted.id,
+        source: 'MANUAL',
+        active: true,
+      },
+    });
+    await prisma.keywordRanking.create({
+      data: {
+        appId: id,
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        keywordId: counted.id,
+        date: D7,
+        position: 40,
+        depth: 100,
+        resultCount: 30,
+      },
+    });
+    await prisma.keywordRanking.create({
+      data: {
+        appId: id,
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        keywordId: counted.id,
+        date: D0,
+        position: 3,
+        depth: 100,
+        resultCount: 45,
+      },
+    });
+    const uncounted = await prisma.keyword.create({
+      data: { text: 'uncounted habit', store: Store.APP_STORE, country: 'us' },
+    });
+    await prisma.trackedKeyword.create({
+      data: {
+        appId: id,
+        keywordId: uncounted.id,
+        source: 'MANUAL',
+        active: true,
+      },
+    });
+    await prisma.keywordRanking.create({
+      data: {
+        appId: id,
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        keywordId: uncounted.id,
+        date: D7,
+        position: 30,
+        depth: 100,
+      },
+    });
+    await prisma.keywordRanking.create({
+      data: {
+        appId: id,
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        keywordId: uncounted.id,
+        date: D0,
+        position: 20,
+        depth: 100,
+      },
+    });
+
+    const response = await api.get(`/apps/${id}/summary`).expect(200);
+    const summary = response.body as AppSummary;
+
+    expect(summary.movers.up).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          text: 'counted habit',
+          from: 40,
+          fromResultCount: 30,
+          to: 3,
+          toResultCount: 45,
+        }),
+        expect.objectContaining({
+          text: 'uncounted habit',
+          from: 30,
+          fromResultCount: null,
+          to: 20,
+          toResultCount: null,
+        }),
+      ]),
+    );
   });
 
   interface RivalCheck {
@@ -1468,8 +1562,63 @@ describe('AnalyticsController (e2e)', () => {
       country: 'us',
       text: 'habit tracker',
       from: 24,
+      fromResultCount: null,
       to: 11,
+      toResultCount: null,
     });
+  });
+
+  it('carries the result counts of both compared rankings on the portfolio movers', async () => {
+    const id = await seed();
+    const counted = await prisma.keyword.create({
+      data: { text: 'counted habit', store: Store.APP_STORE, country: 'us' },
+    });
+    await prisma.trackedKeyword.create({
+      data: {
+        appId: id,
+        keywordId: counted.id,
+        source: 'MANUAL',
+        active: true,
+      },
+    });
+    await prisma.keywordRanking.createMany({
+      data: [
+        {
+          appId: id,
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          keywordId: counted.id,
+          date: D7,
+          position: 40,
+          depth: 100,
+          resultCount: 30,
+        },
+        {
+          appId: id,
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          keywordId: counted.id,
+          date: D0,
+          position: 3,
+          depth: 100,
+          resultCount: 45,
+        },
+      ],
+    });
+
+    const insights = (await api.get('/portfolio/insights').expect(200))
+      .body as PortfolioInsights;
+
+    expect(insights.movers.up).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          appId: id,
+          text: 'counted habit',
+          from: 40,
+          fromResultCount: 30,
+          to: 3,
+          toResultCount: 45,
+        }),
+      ]),
+    );
   });
 
   it('counts a competitor change under its primary app', async () => {
@@ -1941,6 +2090,136 @@ describe('AnalyticsController (e2e)', () => {
       { date: '2026-06-23', ratingAvg: 4.4, ratingCount: 90 },
       { date: '2026-06-30', ratingAvg: 4.7, ratingCount: 120 },
     ]);
+  });
+
+  describe('the star counts of the ratings history', () => {
+    const seedPlay = (
+      relation: { isCompetitor?: boolean; primaryAppId?: string } = {},
+      storeAppId = 'com.rated',
+    ) =>
+      prisma.app.create({
+        data: {
+          workspaceId: DEFAULT_WORKSPACE_ID,
+          store: Store.GOOGLE_PLAY,
+          storeAppId,
+          country: 'us',
+          name: 'Rated Play',
+          ...relation,
+        },
+      });
+
+    const snapshot = (
+      appId: string,
+      capturedAt: string,
+      ratingCount: number,
+      ratingHistogram?: Record<string, number>,
+    ) => ({
+      appId,
+      title: 'Rated Play',
+      description: 'd',
+      raw: {},
+      ratingAvg: 4.5,
+      ratingCount,
+      capturedAt: new Date(capturedAt),
+      ...(ratingHistogram ? { ratingHistogram } : {}),
+    });
+
+    const pointsOf = async (appId: string) => {
+      const response = await api
+        .get(`/apps/${appId}/ratings-history`)
+        .query({ from: '2026-06-20', to: '2026-07-01' })
+        .expect(200);
+      return (response.body as RatingsHistory).points;
+    };
+
+    it('answers the star counts of each day of a google play app', async () => {
+      const app = await seedPlay();
+      await prisma.appSnapshot.createMany({
+        data: [
+          snapshot(
+            app.id,
+            '2026-06-23T02:00:00.000Z',
+            1000,
+            starCountsOf(1000),
+          ),
+          snapshot(
+            app.id,
+            '2026-06-30T02:00:00.000Z',
+            1100,
+            starCountsOf(1100),
+          ),
+          snapshot(
+            app.id,
+            '2026-06-30T20:00:00.000Z',
+            1200,
+            starCountsOf(1200),
+          ),
+        ],
+      });
+
+      expect(await pointsOf(app.id)).toEqual([
+        {
+          date: '2026-06-23',
+          ratingAvg: 4.5,
+          ratingCount: 1000,
+          starCounts: starCountsOf(1000),
+        },
+        {
+          date: '2026-06-30',
+          ratingAvg: 4.5,
+          ratingCount: 1200,
+          starCounts: starCountsOf(1200),
+        },
+      ]);
+    });
+
+    it('leaves the star counts out of a day whose histogram is partial', async () => {
+      const app = await seedPlay();
+      await prisma.appSnapshot.create({
+        data: snapshot(
+          app.id,
+          '2026-06-30T02:00:00.000Z',
+          50000,
+          emptyStar(starCountsOf(50000), '5'),
+        ),
+      });
+
+      const [point] = await pointsOf(app.id);
+
+      expect(point.ratingCount).toBe(50000);
+      expect(point).not.toHaveProperty('starCounts');
+    });
+
+    it('leaves the star counts out of a day captured before they were kept', async () => {
+      const app = await seedPlay();
+      await prisma.appSnapshot.create({
+        data: snapshot(app.id, '2026-06-30T02:00:00.000Z', 1000),
+      });
+
+      const [point] = await pointsOf(app.id);
+
+      expect(point).not.toHaveProperty('starCounts');
+    });
+
+    it('answers the star counts of a competitor', async () => {
+      const primary = await seedPlay();
+      const rival = await seedPlay(
+        { isCompetitor: true, primaryAppId: primary.id },
+        'com.rival',
+      );
+      await prisma.appSnapshot.create({
+        data: snapshot(
+          rival.id,
+          '2026-06-30T02:00:00.000Z',
+          1000,
+          starCountsOf(1000),
+        ),
+      });
+
+      const [point] = await pointsOf(rival.id);
+
+      expect(point.starCounts).toEqual(starCountsOf(1000));
+    });
   });
 
   it('returns a 404 envelope for an unknown app id', async () => {
