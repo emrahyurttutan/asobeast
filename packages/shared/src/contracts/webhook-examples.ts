@@ -1,10 +1,13 @@
 import type { ActionOpenedPayload } from './actions';
 import type { AlertPayload, RankDroppedPayload } from './changes';
 
-type PayloadOf<E extends AlertPayload['event']> = Extract<
-  AlertPayload,
-  { event: E }
->;
+type PayloadOf<E extends AlertPayload['event']> = AlertPayload extends infer P
+  ? P extends { event: infer V }
+    ? E extends V
+      ? P & { event: E }
+      : never
+    : never
+  : never;
 
 export type WebhookPayloadExamples = {
   [E in AlertPayload['event']]: PayloadOf<E>;
@@ -287,6 +290,36 @@ export const WEBHOOK_PAYLOAD_EXAMPLES: WebhookPayloadExamples = {
     direction: 'entered',
     from: 13,
     to: 8,
+  },
+  'funnel.browse_spike': {
+    event: 'funnel.browse_spike',
+    occurredAt: OCCURRED_AT,
+    app: APP,
+    date: '2026-07-29',
+    total: { value: 1658, usual: 270 },
+    markets: [
+      { country: 'us', value: 1400, usual: 200 },
+      { country: 'de', value: 240, usual: 0.5 },
+    ],
+    evidence: { kind: 'story', title: 'Apps for a fresh start' },
+  },
+  'funnel.install_spike': {
+    event: 'funnel.install_spike',
+    occurredAt: OCCURRED_AT,
+    app: APP,
+    date: '2026-07-29',
+    total: { value: 412, usual: 96 },
+    markets: [{ country: 'us', value: 380, usual: 80 }],
+    evidence: null,
+  },
+  'funnel.new_market': {
+    event: 'funnel.new_market',
+    occurredAt: OCCURRED_AT,
+    app: APP,
+    date: '2026-07-29',
+    total: null,
+    markets: [{ country: 'br', value: 24, usual: 0 }],
+    evidence: null,
   },
   'alerts.batch': {
     event: 'alerts.batch',

@@ -421,6 +421,83 @@
     "from": 13,
     "to": 8
   },
+  "funnel.browse_spike": {
+    "event": "funnel.browse_spike",
+    "occurredAt": "2026-07-30T03:10:00.000Z",
+    "app": {
+      "id": "cm0app0000000000000000001",
+      "name": "Habit Tracker",
+      "store": "APP_STORE",
+      "country": "us",
+      "iconUrl": "https://is1-ssl.mzstatic.com/image/thumb/habit/512x512bb.jpg"
+    },
+    "date": "2026-07-29",
+    "total": {
+      "value": 1658,
+      "usual": 270
+    },
+    "markets": [
+      {
+        "country": "us",
+        "value": 1400,
+        "usual": 200
+      },
+      {
+        "country": "de",
+        "value": 240,
+        "usual": 0.5
+      }
+    ],
+    "evidence": {
+      "kind": "story",
+      "title": "Apps for a fresh start"
+    }
+  },
+  "funnel.install_spike": {
+    "event": "funnel.install_spike",
+    "occurredAt": "2026-07-30T03:10:00.000Z",
+    "app": {
+      "id": "cm0app0000000000000000001",
+      "name": "Habit Tracker",
+      "store": "APP_STORE",
+      "country": "us",
+      "iconUrl": "https://is1-ssl.mzstatic.com/image/thumb/habit/512x512bb.jpg"
+    },
+    "date": "2026-07-29",
+    "total": {
+      "value": 412,
+      "usual": 96
+    },
+    "markets": [
+      {
+        "country": "us",
+        "value": 380,
+        "usual": 80
+      }
+    ],
+    "evidence": null
+  },
+  "funnel.new_market": {
+    "event": "funnel.new_market",
+    "occurredAt": "2026-07-30T03:10:00.000Z",
+    "app": {
+      "id": "cm0app0000000000000000001",
+      "name": "Habit Tracker",
+      "store": "APP_STORE",
+      "country": "us",
+      "iconUrl": "https://is1-ssl.mzstatic.com/image/thumb/habit/512x512bb.jpg"
+    },
+    "date": "2026-07-29",
+    "total": null,
+    "markets": [
+      {
+        "country": "br",
+        "value": 24,
+        "usual": 0
+      }
+    ],
+    "evidence": null
+  },
   "alerts.batch": {
     "event": "alerts.batch",
     "scope": "owned_apps",

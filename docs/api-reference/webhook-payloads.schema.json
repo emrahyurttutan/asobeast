@@ -61,6 +61,9 @@
         },
         {
           "$ref": "#/definitions/ChartMovePayload"
+        },
+        {
+          "$ref": "#/definitions/FunnelSpikePayload"
         }
       ]
     },
@@ -3100,6 +3103,160 @@
         "to"
       ]
     },
+    "FunnelSpikePayload": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "enum": [
+            "funnel.browse_spike",
+            "funnel.install_spike",
+            "funnel.new_market"
+          ]
+        },
+        "occurredAt": {
+          "type": "string"
+        },
+        "app": {
+          "type": "object",
+          "properties": {
+            "iconUrl": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "store": {
+              "$ref": "#/definitions/Store"
+            },
+            "country": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "store"
+          ]
+        },
+        "date": {
+          "type": "string"
+        },
+        "total": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FunnelSpikeLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "markets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FunnelSpikeMarket"
+          }
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FunnelSpikeEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "event",
+        "occurredAt",
+        "app",
+        "date",
+        "total",
+        "markets",
+        "evidence"
+      ]
+    },
+    "FunnelSpikeLevel": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "usual": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "usual"
+      ]
+    },
+    "FunnelSpikeMarket": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "usual": {
+          "type": "number"
+        },
+        "country": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "country",
+        "usual",
+        "value"
+      ]
+    },
+    "FunnelSpikeEvidence": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "story"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "title"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "nomination"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
     "AlertBatchPayload": {
       "type": "object",
       "properties": {
@@ -3255,6 +3412,12 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/ReviewSpikePayload"
+          }
+        },
+        "funnelSpikes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FunnelSpikePayload"
           }
         },
         "actions": {
