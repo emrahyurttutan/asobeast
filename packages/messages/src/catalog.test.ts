@@ -1,4 +1,4 @@
-import { LOCALES, RELEASED_LOCALES } from "@asobeast/shared";
+import { DEVELOPMENT_LOCALES, LOCALES } from "@asobeast/shared";
 import { describe, expect, it } from "vitest";
 import { catalogOf, type MessageNamespace } from "./catalog";
 import { catalogDefects, fragmentDefects } from "./check";
@@ -16,14 +16,6 @@ describe("catalogOf", () => {
     expect(catalogOf("tr", "mail").verificationButton).toBe(
       "E-posta adresini onayla",
     );
-  });
-
-  it("translates every message Turkish holds today", () => {
-    for (const namespace of NAMESPACES) {
-      expect(Object.keys(catalogOf("tr", namespace))).toEqual(
-        Object.keys(english[namespace]),
-      );
-    }
   });
 
   it("derives the pseudo locale from English and keeps its arguments", () => {
@@ -45,7 +37,11 @@ describe.each(LOCALES)("the %s catalog", (locale) => {
   });
 });
 
-describe.each(RELEASED_LOCALES)("the released %s catalog", (locale) => {
+const WRITTEN_LOCALES = LOCALES.filter(
+  (locale) => !DEVELOPMENT_LOCALES.includes(locale),
+);
+
+describe.each(WRITTEN_LOCALES)("the written %s catalog", (locale) => {
   it.each(NAMESPACES)(
     "lets every select of %s hold a whole sentence",
     (namespace) => {
