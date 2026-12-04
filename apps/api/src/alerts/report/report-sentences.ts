@@ -1,7 +1,7 @@
 import {
   ACTION_RULE_TITLES,
   CHANGE_FIELD_LABELS,
-  DEFAULT_LOCALE,
+  SOURCE_LOCALE,
   SERP_DEPTH,
   formatUtcDateRange,
   isRanked,
@@ -10,15 +10,19 @@ import {
   type AlertBatchPayload,
   type AlertPayload,
   type ChartMovePayload,
+  type FunnelSpikePayload,
   type MetadataChangedPayload,
   type RankDroppedPayload,
+  type RankFirstPayload,
   type RankMilestonePayload,
   type RankOvertakenPayload,
   type SerpEntrantPayload,
 } from '@asobeast/shared';
-import { type Translate, Translator } from '../../i18n/translator';
+import { type Translate, translator } from '../../i18n/translator';
 import {
   PRIORITY_WORDS,
+  appName,
+  listPhrase,
   milestonePhrase,
   plural,
   reviewAuthor,
@@ -27,14 +31,15 @@ import {
   type ReviewAlert,
 } from './report-rows';
 import { chartName } from './report-chart-moves';
+import { funnelSpikeSentence } from './report-funnel-spike';
 import { availabilitySentence } from './report-availability';
 import { ratingDropSentence } from './report-rating-drop';
 import { reviewSpikeSentence } from './report-review-spike';
 import { storefrontLabel } from './storefront';
 
-export { plural };
+export { appName, listPhrase, plural };
 
-const englishAlerts = new Translator().bind(DEFAULT_LOCALE, 'alerts');
+const englishAlerts = translator.bind(SOURCE_LOCALE, 'alerts');
 
 export type GranularPayload = Exclude<AlertPayload, AlertBatchPayload>;
 
@@ -43,13 +48,11 @@ export interface Sentence {
   text: string;
 }
 
-export function listPhrase(items: readonly string[]): string {
-  if (items.length <= 1) return items.join('');
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
-
-export const appName = (name: string | null | undefined): string =>
-  name ?? 'An app';
+const FUNNEL_SPIKE_EMOJI: Record<FunnelSpikePayload['event'], string> = {
+  'funnel.browse_spike': '👀',
+  'funnel.install_spike': '📥',
+  'funnel.new_market': '🗺️',
+};
 
 function rankWord(
   position: number | null,
@@ -67,6 +70,22 @@ function keywordIn(
 ): string {
   const market = storefrontLabel(keyword.country ?? null, withFlag);
   return market ? `"${keyword.text}" in ${market}` : `"${keyword.text}"`;
+}
+
+function firstRankingSentence(
+  alert: RankFirstPayload,
+  withFlag: boolean,
+  translate: Translate<'alerts'>,
+): string {
+  const ranking = {
+    app: alert.app.name ?? translate('unnamedApp'),
+    keyword: alert.keyword.text,
+    position: alert.position,
+  };
+  const market = storefrontLabel(alert.keyword.country, withFlag);
+  return market
+    ? translate('rankFirstInMarket', { ...ranking, market })
+    : translate('rankFirst', ranking);
 }
 
 function dropSentence(alert: RankDroppedPayload, withFlag: boolean): string {
@@ -193,11 +212,7 @@ export function sentenceOf(
     case 'rank.first':
       return {
         emoji: '✨',
-        text: translate('rankFirst', {
-          app: appName(payload.app.name),
-          keyword: keywordIn(payload.keyword, withFlag),
-          rank: rankWord(payload.position, payload.depth),
-        }),
+        text: firstRankingSentence(payload, withFlag, translate),
       };
     case 'rank.overtaken':
       return { emoji: '⚔️', text: overtakeSentence(payload, withFlag) };
@@ -245,6 +260,13 @@ export function sentenceOf(
     case 'chart.left':
     case 'chart.milestone':
       return chartMoveSentence(payload, withFlag);
+    case 'funnel.browse_spike':
+    case 'funnel.install_spike':
+    case 'funnel.new_market':
+      return {
+        emoji: FUNNEL_SPIKE_EMOJI[payload.event],
+        text: funnelSpikeSentence(payload, withFlag, translate),
+      };
     case 'digest.weekly':
       return {
         emoji: '🗓️',

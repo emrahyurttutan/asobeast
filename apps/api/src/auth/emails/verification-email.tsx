@@ -1,5 +1,5 @@
-import { DEFAULT_LOCALE, type Locale } from '@asobeast/shared';
-import { Translator } from '../../i18n/translator';
+import { SOURCE_LOCALE, type Locale } from '@asobeast/shared';
+import { translator } from '../../i18n/translator';
 import { CallToAction } from '../../mail/call-to-action';
 import { FooterLine } from '../../mail/email-footer';
 import { EmailLayout } from '../../mail/email-layout';
@@ -7,8 +7,6 @@ import { hostOf } from '../../mail/email-links';
 import { EmailHeading, EmailParagraph } from '../../mail/email-text';
 import { Notice } from '../../mail/notice';
 import { renderEmail, type EmailContent } from '../../mail/render-email';
-
-const translator = new Translator();
 
 export interface VerificationEmailProps {
   locale?: Locale;
@@ -19,7 +17,7 @@ export interface VerificationEmailProps {
 }
 
 export function VerificationEmail({
-  locale = DEFAULT_LOCALE,
+  locale = SOURCE_LOCALE,
   origin,
   address,
   link,
@@ -52,7 +50,7 @@ export function VerificationEmail({
 export function verificationEmail(
   props: VerificationEmailProps,
 ): Promise<EmailContent> {
-  const { locale = DEFAULT_LOCALE } = props;
+  const { locale = SOURCE_LOCALE } = props;
   return renderEmail(
     translator.format(locale, 'mail', 'verificationSubject'),
     <VerificationEmail {...props} />,

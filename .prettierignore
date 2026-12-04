@@ -13,3 +13,5 @@ docs/**/*.mdx
 docs/api-reference/openapi.json
 docs/api-reference/webhook-payloads.schema.json
 docs/api-reference/webhook-payloads.examples.json
+packages/messages/src/message-arguments.ts
+apps/web/messages/**/*.d.json.ts

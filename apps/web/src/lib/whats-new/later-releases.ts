@@ -34,6 +34,11 @@ export const LATER_RELEASES: readonly Release[] = [
       },
       {
         kind: "new",
+        title: "Alerts when your store numbers jump",
+        text: "With a connected store console, AsoBeast can tell you when far more people than usual find or install your app, and in which countries.",
+      },
+      {
+        kind: "new",
         title: "Import keyword fields for the apps you choose",
         text: "The App Store Connect card in Integrations now has Import keyword fields. Tick the apps whose private keyword fields should follow App Store Connect, or select them all, and one sync reads them together. Apps that already import are listed apart and stay as they are, and each app can still stop importing on its own metadata page.",
       },
