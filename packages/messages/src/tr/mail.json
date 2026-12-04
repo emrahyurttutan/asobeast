@@ -1,0 +1,9 @@
+{
+  "verificationSubject": "asobeast e-posta adresinizi onaylayın",
+  "verificationHeading": "E-posta adresinizi onaylayın",
+  "verificationMessage": "Hesabınızın kurulumunu tamamlamak için {address} adresini onaylayın.",
+  "verificationButton": "E-posta adresini onayla",
+  "verificationNotice": "Bağlantı {hours, plural, one {{hours} saat} other {{hours} saat}} boyunca geçerlidir. Bir AsoBeast hesabı oluşturmadıysanız bu e-postayı yok sayın, hiçbir şey olmaz.",
+  "verificationFooter": "Bu adres kayıt olmak için kullanıldığından bu e-postayı aldınız.",
+  "verificationFooterAtHost": "Bu adres {host} üzerinde kayıt olmak için kullanıldığından bu e-postayı aldınız."
+}
