@@ -11,6 +11,21 @@ describe("catalogOf", () => {
     expect(catalogOf("en", "alerts").unnamedApp).toBe("An app");
   });
 
+  it("words the alerts and the mail in Turkish", () => {
+    expect(catalogOf("tr", "alerts").unnamedApp).toBe("Bir uygulama");
+    expect(catalogOf("tr", "mail").verificationButton).toBe(
+      "E-posta adresini onayla",
+    );
+  });
+
+  it("translates every message Turkish holds today", () => {
+    for (const namespace of NAMESPACES) {
+      expect(Object.keys(catalogOf("tr", namespace))).toEqual(
+        Object.keys(english[namespace]),
+      );
+    }
+  });
+
   it("derives the pseudo locale from English and keeps its arguments", () => {
     expect(catalogOf("en-XA", "alerts").rankFirst).toBe(
       '[{app} ráñkš fór "{keyword}" fór ţhé fíršţ ţímé, áţ #{position} one two]',

@@ -31,6 +31,12 @@ describe("messagesOf", () => {
     expect(load).toHaveBeenCalledExactlyOnceWith(LATER_LOCALE, "common");
   });
 
+  it("reads the Turkish catalog from its file", async () => {
+    expect(await messagesOf("tr")).toEqual({
+      common: { signOut: "Çıkış yap" },
+    });
+  });
+
   it("keeps English for a namespace the locale has not started", async () => {
     expect(await messagesOf(LATER_LOCALE, async () => ({}))).toEqual(ENGLISH);
   });

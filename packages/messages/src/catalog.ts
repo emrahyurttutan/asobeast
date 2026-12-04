@@ -1,5 +1,6 @@
 import { pseudoMessages, type Locale } from "@asobeast/shared";
 import * as english from "./en";
+import * as turkish from "./tr";
 import type { MESSAGE_ARGUMENTS } from "./message-arguments";
 
 type Arguments = typeof MESSAGE_ARGUMENTS;
@@ -21,6 +22,7 @@ const ENGLISH: Catalog = { ...english };
 
 const CATALOGS: Record<Locale, Catalog> = {
   en: ENGLISH,
+  tr: { ...turkish },
   "en-XA": pseudoMessages(ENGLISH),
 };
 

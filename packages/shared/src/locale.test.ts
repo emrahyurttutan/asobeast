@@ -19,7 +19,12 @@ describe('the locale lists', () => {
 
   it('keeps the pseudo locale in development', () => {
     expect(DEVELOPMENT_LOCALES).toEqual(['en-XA']);
-    expect(LOCALES).toEqual([...RELEASED_LOCALES, ...DEVELOPMENT_LOCALES]);
+  });
+
+  it('writes turkish without releasing it', () => {
+    expect(LOCALES).toEqual(['en', 'tr', 'en-XA']);
+    expect(RELEASED_LOCALES).not.toContain('tr');
+    expect(DEVELOPMENT_LOCALES).not.toContain('tr');
   });
 });
 
@@ -30,6 +35,8 @@ describe('resolveLocale', () => {
     ['en-xa', true, 'en-XA'],
     ['en-XA', false, 'en'],
     ['xx', true, 'en'],
+    ['tr', true, 'en'],
+    ['tr', false, 'en'],
     ['EN', false, 'en'],
     [' en-XA', true, 'en'],
     ['__proto__', true, 'en'],
@@ -53,6 +60,8 @@ describe('spokenLocale', () => {
 
   it.each([
     ['en-XA', false],
+    ['tr', true],
+    ['tr', false],
     ['xx', true],
     [' en-XA', true],
     ['__proto__', true],

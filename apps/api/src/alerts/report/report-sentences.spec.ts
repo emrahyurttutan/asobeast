@@ -151,6 +151,14 @@ describe('sentenceOf', () => {
     });
   });
 
+  it('says a first ranking in Turkish', () => {
+    const translate = new Translator().bind('tr', 'alerts');
+
+    expect(sentenceOf(firstRanking(), false, translate).text).toBe(
+      'My App, US pazarında "habit tracker" aramasında ilk kez sıralamaya girdi: #37',
+    );
+  });
+
   it('says a first ranking of a keyword with no market', () => {
     const keyword = { ...firstRanking().keyword, country: '' };
 
@@ -378,6 +386,14 @@ describe('sentenceOf for the store funnel events', () => {
     );
     expect(sentenceOf(funnelSpike(), false, translate).text).toMatch(
       /^\[Brówšé ímþréššíóñš óf My App .*\]$/,
+    );
+  });
+
+  it('words a spike in Turkish', () => {
+    const translate = new Translator().bind('tr', 'alerts');
+
+    expect(sentenceOf(funnelSpike(), false, translate).text).toMatch(
+      /^My App için göz atma gösterimleri .* olağan seviyesinin 6 katına çıktı$/,
     );
   });
 });

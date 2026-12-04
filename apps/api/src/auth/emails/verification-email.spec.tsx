@@ -71,6 +71,19 @@ describe('verificationEmail', () => {
     }
   });
 
+  it('words the email in Turkish', async () => {
+    const { subject, html, text } = await render({ locale: 'tr' });
+
+    expect(subject).toBe('asobeast e-posta adresinizi onaylayın');
+    expect(html).toMatch(/<html[^>]*lang="tr"/);
+    expect(text).toContain(
+      'Hesabınızın kurulumunu tamamlamak için ada@example.com adresini onaylayın.',
+    );
+    expect(text).toContain('Bağlantı 24 saat boyunca geçerlidir.');
+    expect(text).toContain('aso.example.com üzerinde kayıt olmak için');
+    expect(text).not.toContain('finish setting up');
+  });
+
   it('counts one hour as one', async () => {
     expect((await render({ hours: 1 })).text).toContain(
       'The link works for 1 hour. If',
