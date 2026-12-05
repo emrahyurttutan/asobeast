@@ -3,6 +3,44 @@
 All notable changes to asobeast are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.2.0](https://github.com/emrahyurttutan/asobeast/compare/v2.1.0...v2.2.0) (2026-12-04)
+
+
+### Features
+
+* **alerts:** alert on a browse, install or new country spike ([#1023](https://github.com/emrahyurttutan/asobeast/issues/1023)) ([091feaa](https://github.com/emrahyurttutan/asobeast/commit/091feaadb59578d5c59c5b10548829ae57df68d9))
+* **analytics:** collect a quiet daily store index per store and country ([#1004](https://github.com/emrahyurttutan/asobeast/issues/1004)) ([0eaac9d](https://github.com/emrahyurttutan/asobeast/commit/0eaac9db819610098611c9fa3b577355e87e0603))
+* **analytics:** compare rankings between two dates ([#1008](https://github.com/emrahyurttutan/asobeast/issues/1008)) ([795b234](https://github.com/emrahyurttutan/asobeast/commit/795b234f6389dfba1d9be4f24c5fb95d6d4f4934))
+* **api:** find spike days in the store funnel ([#1017](https://github.com/emrahyurttutan/asobeast/issues/1017)) ([bab2f79](https://github.com/emrahyurttutan/asobeast/commit/bab2f79ef3d49d5b8fb293d715650ab78ddcb350))
+* **api:** word api prose in the requested locale ([#1016](https://github.com/emrahyurttutan/asobeast/issues/1016)) ([ef741b7](https://github.com/emrahyurttutan/asobeast/commit/ef741b7b5104b78d7ebfdc8cf95c1bce7f714cd1))
+* **apps:** add app folders to organize and filter workspace apps ([#1005](https://github.com/emrahyurttutan/asobeast/issues/1005)) ([0121737](https://github.com/emrahyurttutan/asobeast/commit/0121737153b03321b7bfa3acace82d30759c833f))
+* **auth:** remember the interface locale and mail in it ([#1021](https://github.com/emrahyurttutan/asobeast/issues/1021)) ([becb979](https://github.com/emrahyurttutan/asobeast/commit/becb9790f2b0d7baab8b4149f30813ec87e84509))
+* **competitors:** track which competitors' pages recommend an app ([#1006](https://github.com/emrahyurttutan/asobeast/issues/1006)) ([c739754](https://github.com/emrahyurttutan/asobeast/commit/c7397541787dae48ad2c87f6f5bc799e046856e6))
+* **keywords:** import keyword fields for several apps at once ([686dc04](https://github.com/emrahyurttutan/asobeast/commit/686dc041bf1db0c0b04aefc31efbdf09a9932bed))
+* **repo:** add turkish catalogs for the interface locale ([94c29c0](https://github.com/emrahyurttutan/asobeast/commit/94c29c05cf6319f7e77e8b370b5731b48eeca496))
+* **repo:** check the turkish selects and word several new markets ([5ba3634](https://github.com/emrahyurttutan/asobeast/commit/5ba36342c748ae1b979c0e1ee08648745637f42f))
+* **web:** compare rankings between two dates ([#1009](https://github.com/emrahyurttutan/asobeast/issues/1009)) ([f8aa4d2](https://github.com/emrahyurttutan/asobeast/commit/f8aa4d28ca7076de89b2651ed60bc94ff91b5891))
+* **web:** mark releases on the rankings and visibility charts ([#1011](https://github.com/emrahyurttutan/asobeast/issues/1011)) ([6695e58](https://github.com/emrahyurttutan/asobeast/commit/6695e58675fb6388bc2679c6707f91bf3a2277e6))
+* **web:** mark store funnel spikes on the funnel and rankings ([#1022](https://github.com/emrahyurttutan/asobeast/issues/1022)) ([c138635](https://github.com/emrahyurttutan/asobeast/commit/c1386354f9848fa03da4e7e6918cfaf4985ebbe2))
+* **web:** resolve and forward the interface locale ([#1010](https://github.com/emrahyurttutan/asobeast/issues/1010)) ([605ca8a](https://github.com/emrahyurttutan/asobeast/commit/605ca8a5642f81b3b4622e6f84a1bcc4f15f37b2))
+* **web:** show releases and price changes as separate marks ([#1002](https://github.com/emrahyurttutan/asobeast/issues/1002)) ([a94a33f](https://github.com/emrahyurttutan/asobeast/commit/a94a33f1beb5cdeeae6bdb0abc165c1b44838168))
+
+
+### Bug Fixes
+
+* **analytics:** weight the newest day by its own popularity during a run ([#991](https://github.com/emrahyurttutan/asobeast/issues/991)) ([701e80c](https://github.com/emrahyurttutan/asobeast/commit/701e80cb004e17eca571765daa995015f9b221d5))
+* **api:** render the email previews again ([#1024](https://github.com/emrahyurttutan/asobeast/issues/1024)) ([0296a8b](https://github.com/emrahyurttutan/asobeast/commit/0296a8b78af40b69a94cff7b640610bdaa5492f7))
+* **keywords:** address review of the bulk keyword field import ([f4138a6](https://github.com/emrahyurttutan/asobeast/commit/f4138a6316fa160fe45b07d94e95d1823aebba23))
+* **providers:** read a store failure without the words of its address ([#988](https://github.com/emrahyurttutan/asobeast/issues/988)) ([8643dde](https://github.com/emrahyurttutan/asobeast/commit/8643dde0a8a07292f35f6cceba552afb65ce444e))
+* **rankings:** judge google play results on captured short descriptions ([#986](https://github.com/emrahyurttutan/asobeast/issues/986)) ([01d4b8c](https://github.com/emrahyurttutan/asobeast/commit/01d4b8cb23a3fd0cd666507958285cfca821cc19))
+* **repo:** close the gaps in the interface locale foundation ([#1025](https://github.com/emrahyurttutan/asobeast/issues/1025)) ([c55b008](https://github.com/emrahyurttutan/asobeast/commit/c55b008b7849b70e453e72c1c268da5d76cec2dc))
+* **repo:** fix the minor findings of the 2.1.0 regression pass ([#989](https://github.com/emrahyurttutan/asobeast/issues/989)) ([6f9c5b6](https://github.com/emrahyurttutan/asobeast/commit/6f9c5b658780427ad03e4507ad4cb64c331683c2))
+* **repo:** word a missing translation in English and track a broken one ([#1027](https://github.com/emrahyurttutan/asobeast/issues/1027)) ([a156084](https://github.com/emrahyurttutan/asobeast/commit/a1560841976d11ef63131b8bfd6e39344c0f180e))
+* **shared:** add webhook examples for the funnel spike events ([f861b21](https://github.com/emrahyurttutan/asobeast/commit/f861b21f07f8b0cce209197cffe7a54d55e04b7b))
+* **shared:** exempt covered phrase words in short description lint ([#1012](https://github.com/emrahyurttutan/asobeast/issues/1012)) ([b378cb4](https://github.com/emrahyurttutan/asobeast/commit/b378cb4f56da4aa4bf0bd3b5238587313fc9d321))
+* **web:** keep apps outside the team out of the keyword field import ([16c2038](https://github.com/emrahyurttutan/asobeast/commit/16c2038458f8c678febb8eac4fd9352c70a40643))
+* **web:** keep the keyword field import selection within the cap ([8a38c4a](https://github.com/emrahyurttutan/asobeast/commit/8a38c4a813c44a558f96b73a64e2d64527595930))
+
 ## [2.1.0](https://github.com/AsoBeast/asobeast/compare/v2.0.0...v2.1.0) (2026-12-02)
 
 
