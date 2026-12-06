@@ -13,6 +13,7 @@ import { StoreProviderRegistry } from '../store-providers/store-provider.registr
 import { ReviewResult } from '../store-providers/types';
 import { EMPTY_ANSWER_RETRIES } from '../store-providers/result-plausibility';
 import { googlePlayReviewLanguages } from '../store-providers/play-review-languages';
+import type { AscReviewReplySync } from './asc-review-reply-sync.service';
 import { WITH_POSTER } from './review-reply.mapper';
 import { ReviewInserts } from './review-inserts';
 import { ReviewAlerts } from './review-alerts';
@@ -135,6 +136,9 @@ const buildDeps = (options: {
     ...prisma,
     withTransaction: jest.fn((run: (client: typeof tx) => unknown) => run(tx)),
   } as unknown as PrismaService;
+  const replySync = jest
+    .fn<Promise<void>, [{ id: string; storeAppId: string; country: string }]>()
+    .mockResolvedValue(undefined);
   const service = new ReviewsService(
     client,
     registry as unknown as StoreProviderRegistry,
@@ -146,9 +150,11 @@ const buildDeps = (options: {
       themesFor,
       record,
     } as unknown as ReviewSpikeAlerts),
+    { sync: replySync } as unknown as AscReviewReplySync,
   );
   return {
     service,
+    replySync,
     reviews,
     createManyAndReturn,
     updateMany,
@@ -161,6 +167,50 @@ const buildDeps = (options: {
     updateApp: prisma.app.update,
   };
 };
+
+describe('ReviewsService.syncReviews App Store replies', () => {
+  it('runs the App Store reply sync after storing an App Store feed', async () => {
+    const { service, replySync, createManyAndReturn } = buildDeps({
+      pages: [[makeReview('a')]],
+      existing: [],
+    });
+
+    await service.syncReviews({ appId: 'app1', pages: 1, backfill: false });
+
+    expect(replySync).toHaveBeenCalledTimes(1);
+    expect(replySync.mock.calls[0][0]).toMatchObject({
+      id: 'app1',
+      storeAppId: '123',
+      country: 'us',
+    });
+    expect(createManyAndReturn.mock.invocationCallOrder[0]).toBeLessThan(
+      replySync.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('runs the App Store reply sync on a backfill too', async () => {
+    const { service, replySync } = buildDeps({
+      pages: [[makeReview('a')]],
+      existing: [],
+    });
+
+    await service.syncReviews({ appId: 'app1', pages: 1, backfill: true });
+
+    expect(replySync).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the reply sync for Google Play', async () => {
+    const { service, replySync } = buildDeps({
+      pages: [[makeReview('a')]],
+      existing: [],
+      store: Store.GOOGLE_PLAY,
+    });
+
+    await service.syncReviews({ appId: 'app1', pages: 1, backfill: true });
+
+    expect(replySync).not.toHaveBeenCalled();
+  });
+});
 
 describe('ReviewsService.syncReviews', () => {
   it('asks the provider once for every requested page', async () => {
@@ -400,6 +450,7 @@ describe('ReviewsService.syncReviews', () => {
         prisma as unknown as PrismaService,
         {} as ReviewSpikeAlerts,
       ),
+      {} as AscReviewReplySync,
     );
 
     await expect(
@@ -417,6 +468,22 @@ describe('ReviewsService silent block detection', () => {
     const [result] = await Promise.all([promise, jest.runAllTimersAsync()]);
     return result;
   }
+
+  it('skips the App Store reply sync when an expected feed comes back empty', async () => {
+    const { service, replySync } = buildDeps({
+      pages: [[]],
+      existing: [],
+      storedAlready: true,
+    });
+
+    await expect(
+      settled(
+        service.syncReviews({ appId: 'app1', pages: 1, backfill: false }),
+      ),
+    ).rejects.toBeInstanceOf(ImplausibleResultError);
+
+    expect(replySync).not.toHaveBeenCalled();
+  });
 
   it('refuses an empty feed for an app that already has stored reviews', async () => {
     const { service, reviews, createManyAndReturn } = buildDeps({
@@ -883,6 +950,7 @@ describe('ReviewsService.list', () => {
         prisma as unknown as PrismaService,
         {} as ReviewSpikeAlerts,
       ),
+      {} as AscReviewReplySync,
     );
 
     const list = await service.list('app1', {

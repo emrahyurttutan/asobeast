@@ -32,6 +32,7 @@ import {
   toReviewReplyItem,
   WITH_POSTER,
 } from './review-reply.mapper';
+import { AscReviewReplySync } from './asc-review-reply-sync.service';
 import { ReviewAlerts } from './review-alerts';
 import { ReviewInserts } from './review-inserts';
 import {
@@ -71,6 +72,7 @@ export class ReviewsService {
     private readonly registry: StoreProviderRegistry,
     private readonly alerts: ReviewAlerts,
     private readonly inserts: ReviewInserts,
+    private readonly ascReplies: AscReviewReplySync,
   ) {}
 
   async syncReviews(
@@ -114,6 +116,7 @@ export class ReviewsService {
     }
 
     const inserted = await this.storeFetched(app, fetched, payload.backfill);
+    if (app.store === Store.APP_STORE) await this.ascReplies.sync(app);
 
     if (payload.backfill) {
       await this.recordLanguages(app, languages);
