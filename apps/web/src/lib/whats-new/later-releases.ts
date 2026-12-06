@@ -33,6 +33,11 @@ export const LATER_RELEASES: readonly Release[] = [
         text: "The store funnel and the rankings chart mark the days when far more people than usual found your app or chose to get it.",
       },
       {
+        kind: "improved",
+        title: "App Store replies you wrote elsewhere",
+        text: "With App Store Connect connected, App Store reviews you answered in App Store Connect or with another tool now show as replied, with the reply beside them.",
+      },
+      {
         kind: "new",
         title: "Alerts when your store numbers jump",
         text: "With a connected store console, AsoBeast can tell you when far more people than usual find or install your app, and in which countries.",
