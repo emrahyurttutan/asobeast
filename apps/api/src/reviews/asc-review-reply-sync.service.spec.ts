@@ -107,7 +107,7 @@ describe('AscReviewReplySync.sync', () => {
     const [{ where, data }] = updateMany.mock.calls[0] as [
       { where: unknown; data: Record<string, unknown> },
     ];
-    expect(where).toEqual({ id: 'review-1', appId: 'app-1' });
+    expect(where).toEqual({ id: 'review-1', appId: 'app-1', repliedAt: null });
     expect(data.replyCheckedAt).toBeInstanceOf(Date);
     expect(data.repliedAt).toEqual(new Date('2026-10-11T17:00:00Z'));
     expect(data.replyText).toBe(STORE_REPLY);

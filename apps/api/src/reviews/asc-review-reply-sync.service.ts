@@ -64,13 +64,16 @@ export class AscReviewReplySync {
         ...replySyncWindow(stored),
       },
     );
+    const readReply = new Map(stored.map((row) => [row.id, row.repliedAt]));
     for (const { id, data } of ascReplyUpdates(
       stored,
       candidates,
       new Date(),
     )) {
+      // A post or withdraw that ran while App Store Connect was being read
+      // wins: the write only lands on a row whose reply is still as read.
       await this.prisma.review.updateMany({
-        where: { id, appId: app.id },
+        where: { id, appId: app.id, repliedAt: readReply.get(id) ?? null },
         data,
       });
     }
