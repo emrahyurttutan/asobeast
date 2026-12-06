@@ -33,6 +33,47 @@ describe('AscRequester.page', () => {
   });
 });
 
+describe('AscRequester.documents', () => {
+  it('documents yields included resources and pages ignores them', async () => {
+    const body = ascFixture('customer-reviews-with-responses');
+    const { requester } = recordedRequester(ok(body), ok(body));
+
+    const documents = [];
+    for await (const document of requester.documents('/v1/apps/123/x')) {
+      documents.push(document);
+    }
+    const pages = [];
+    for await (const page of requester.pages('/v1/apps/123/x')) {
+      pages.push(page);
+    }
+
+    expect(documents).toHaveLength(1);
+    expect(documents[0].data.map((item) => item.id)).toEqual([
+      '00000028-b08c-0014-729e-fbd500000001',
+      '00000028-b08c-0014-729e-fbd500000002',
+    ]);
+    expect(documents[0].included.map((item) => item.id)).toEqual(['resp-1']);
+    expect(pages).toEqual([documents[0].data]);
+  });
+
+  it('reads a document without a readable included list as having none', async () => {
+    const { requester } = recordedRequester(
+      ok({ data: [], included: [{ type: 'x' }, 'y'] }),
+      ok({ data: [], included: 'x' }),
+    );
+
+    const included = [];
+    for await (const document of requester.documents('/v1/apps/123/x')) {
+      included.push(document.included);
+    }
+    for await (const document of requester.documents('/v1/apps/123/x')) {
+      included.push(document.included);
+    }
+
+    expect(included).toEqual([[], []]);
+  });
+});
+
 describe('AscRequester.page on an answer it cannot read', () => {
   it.each([
     ['an empty or unparsable body', null],

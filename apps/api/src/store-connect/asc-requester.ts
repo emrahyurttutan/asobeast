@@ -10,13 +10,27 @@ import {
 
 export const ASC_RETRY_PAUSE_MS = 2_000;
 
+export interface Relationship {
+  data?: { type: string; id: string } | null;
+}
+
 export interface Resource<T> {
   id: string;
+  type?: string;
   attributes?: T;
+  relationships?: Record<string, Relationship>;
+}
+
+export type IncludedResource = Resource<Record<string, unknown>>;
+
+export interface Document<T> {
+  data: Resource<T>[];
+  included: IncludedResource[];
 }
 
 interface Page<T> {
   data: Resource<T>[];
+  included?: unknown;
   links?: { next?: string };
 }
 
@@ -41,6 +55,11 @@ function readablePage<T>(body: unknown): Page<T> {
   }
   return body as unknown as Page<T>;
 }
+
+const includedOf = (page: Page<unknown>): IncludedResource[] =>
+  Array.isArray(page.included)
+    ? (page.included.filter(isResource) as IncludedResource[])
+    : [];
 
 export function createdResource<T>(response: AscResponse): Resource<T> {
   const { body } = response;
@@ -81,11 +100,17 @@ export class AscRequester {
   }
 
   async *pages<T>(path: string): AsyncGenerator<Resource<T>[]> {
+    for await (const document of this.documents<T>(path)) {
+      yield document.data;
+    }
+  }
+
+  async *documents<T>(path: string): AsyncGenerator<Document<T>> {
     let next: string | null = path;
     while (next) {
       const response = await this.send({ method: 'GET', path: next });
       const page = readablePage<T>(response.body);
-      yield page.data;
+      yield { data: page.data, included: includedOf(page) };
       next = nextPath(page.links?.next);
     }
   }

@@ -11,6 +11,99 @@ import type { AscResponse } from './asc-transport';
 const page1 = ascFixture('customer-reviews-page-1');
 const page2 = ascFixture('customer-reviews-page-2');
 const response = ascFixture('customer-review-response');
+const withResponses = ascFixture('customer-reviews-with-responses');
+
+const WITH_RESPONSES_PAGE =
+  '/v1/apps/123/customerReviews?filter[territory]=USA&sort=-createdDate&limit=200&fields[customerReviews]=rating,title,body,reviewerNickname,createdDate,territory,response&include=response&fields[customerReviewResponses]=responseBody,lastModifiedDate,state';
+
+describe('AscReviewsApi.customerReviewsWithResponses', () => {
+  const query = { territory: 'USA', until: null, maxPages: 5 };
+
+  it('asks for reviews with their responses', async () => {
+    const { requester, requests } = recordedRequester(ok(withResponses));
+
+    await new AscReviewsApi(requester).customerReviewsWithResponses(
+      '123',
+      query,
+    );
+
+    expect(requests.map((request) => request.path)).toEqual([
+      WITH_RESPONSES_PAGE,
+    ]);
+  });
+
+  it('pairs each review with its included response', async () => {
+    const { requester } = recordedRequester(ok(withResponses));
+
+    const reviews = await new AscReviewsApi(
+      requester,
+    ).customerReviewsWithResponses('123', query);
+
+    expect(reviews.map((review) => [review.id, review.response])).toEqual([
+      [
+        '00000028-b08c-0014-729e-fbd500000001',
+        {
+          body: 'Thanks, version 3.5 fixes it.',
+          lastModifiedDate: '2026-09-06T10:00:00-07:00',
+          state: 'PUBLISHED',
+        },
+      ],
+      ['00000028-b08c-0014-729e-fbd500000002', null],
+    ]);
+    expect(reviews[0]).toMatchObject({
+      rating: 1,
+      title: 'Crashes on launch',
+      reviewerNickname: 'sleepless',
+      territory: 'USA',
+    });
+  });
+
+  it('treats a response missing from included as none', async () => {
+    const { requester } = recordedRequester(
+      ok({
+        data: [
+          {
+            type: 'customerReviews',
+            id: 'r-9',
+            attributes: { rating: 2, body: 'Meh' },
+            relationships: {
+              response: {
+                data: { type: 'customerReviewResponses', id: 'resp-9' },
+              },
+            },
+          },
+        ],
+        included: [],
+      }),
+    );
+
+    const [review] = await new AscReviewsApi(
+      requester,
+    ).customerReviewsWithResponses('123', query);
+
+    expect(review.response).toBeNull();
+  });
+
+  it('stops at the date given like customerReviews', async () => {
+    const { requester, requests } = recordedRequester(
+      ok(page1),
+      ok(page2),
+      ok(page1),
+    );
+
+    const reviews = await new AscReviewsApi(
+      requester,
+    ).customerReviewsWithResponses('123', {
+      territory: 'USA',
+      until: '2026-09-01T00:00:00Z',
+      maxPages: 5,
+    });
+
+    expect(requests).toHaveLength(2);
+    expect(reviews).toHaveLength(5);
+    expect(reviews.every((review) => review.response === null)).toBe(true);
+  });
+});
 
 const FIRST_PAGE =
   '/v1/apps/123/customerReviews?filter[territory]=USA&sort=-createdDate&limit=200&fields[customerReviews]=rating,title,body,reviewerNickname,createdDate,territory';

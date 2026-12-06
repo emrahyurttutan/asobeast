@@ -1,0 +1,49 @@
+{
+  "data": [
+    {
+      "type": "customerReviews",
+      "id": "00000028-b08c-0014-729e-fbd500000001",
+      "attributes": {
+        "rating": 1,
+        "title": "Crashes on launch",
+        "body": "Every time I open it the app closes.",
+        "reviewerNickname": "sleepless",
+        "createdDate": "2026-09-05T08:12:00-07:00",
+        "territory": "USA"
+      },
+      "relationships": {
+        "response": {
+          "data": { "type": "customerReviewResponses", "id": "resp-1" }
+        }
+      }
+    },
+    {
+      "type": "customerReviews",
+      "id": "00000028-b08c-0014-729e-fbd500000002",
+      "attributes": {
+        "rating": 5,
+        "body": "Love it.",
+        "reviewerNickname": "fan",
+        "createdDate": "2026-09-04T10:00:00-07:00",
+        "territory": "USA"
+      },
+      "relationships": {
+        "response": { "data": null }
+      }
+    }
+  ],
+  "included": [
+    {
+      "type": "customerReviewResponses",
+      "id": "resp-1",
+      "attributes": {
+        "responseBody": "Thanks, version 3.5 fixes it.",
+        "lastModifiedDate": "2026-09-06T10:00:00-07:00",
+        "state": "PUBLISHED"
+      }
+    }
+  ],
+  "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/apps/123/customerReviews"
+  }
+}
