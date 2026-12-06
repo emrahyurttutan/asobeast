@@ -2,11 +2,15 @@ import { AscError } from './asc-errors';
 import {
   createdResource,
   type AscRequester,
+  type IncludedResource,
   type Resource,
 } from './asc-requester';
 
 export const ASC_REVIEW_FIELDS =
   'rating,title,body,reviewerNickname,createdDate,territory';
+export const ASC_REVIEW_WITH_RESPONSE_FIELDS = `${ASC_REVIEW_FIELDS},response`;
+const ASC_RESPONSE_FIELDS = 'responseBody,lastModifiedDate,state';
+const RESPONSE_TYPE = 'customerReviewResponses';
 const REVIEW_PAGE_SIZE = 200;
 const MISSING = 404;
 
@@ -35,6 +39,16 @@ export interface ReviewListQuery {
   maxPages: number;
 }
 
+export interface AscStoreReply {
+  body: string;
+  lastModifiedDate: string;
+  state: AscResponseState;
+}
+
+export interface AscReviewWithResponse extends AscCustomerReview {
+  response: AscStoreReply | null;
+}
+
 type ReviewAttributes = Partial<Omit<AscCustomerReview, 'id'>>;
 type ResponseAttributes = Partial<Omit<AscReviewResponse, 'id'>>;
 
@@ -54,6 +68,7 @@ const toCustomerReview = ({
 const listPath = (
   appId: string,
   { territory, rating }: ReviewListQuery,
+  withResponses = false,
 ): string =>
   [
     `/v1/apps/${encodeURIComponent(appId)}/customerReviews?`,
@@ -61,8 +76,41 @@ const listPath = (
       ? ''
       : `filter[territory]=${encodeURIComponent(territory)}&`,
     rating === undefined ? '' : `filter[rating]=${rating}&`,
-    `sort=-createdDate&limit=${REVIEW_PAGE_SIZE}&fields[customerReviews]=${ASC_REVIEW_FIELDS}`,
+    `sort=-createdDate&limit=${REVIEW_PAGE_SIZE}&fields[customerReviews]=`,
+    withResponses
+      ? `${ASC_REVIEW_WITH_RESPONSE_FIELDS}&include=response&fields[${RESPONSE_TYPE}]=${ASC_RESPONSE_FIELDS}`
+      : ASC_REVIEW_FIELDS,
   ].join('');
+
+const toStoreReply = ({ attributes }: IncludedResource): AscStoreReply => ({
+  body:
+    typeof attributes?.responseBody === 'string' ? attributes.responseBody : '',
+  lastModifiedDate:
+    typeof attributes?.lastModifiedDate === 'string'
+      ? attributes.lastModifiedDate
+      : '',
+  state: attributes?.state === 'PUBLISHED' ? 'PUBLISHED' : 'PENDING_PUBLISH',
+});
+
+function storeRepliesById(
+  included: IncludedResource[],
+): Map<string, AscStoreReply> {
+  return new Map(
+    included
+      .filter((resource) => resource.type === RESPONSE_TYPE)
+      .map((resource) => [resource.id, toStoreReply(resource)]),
+  );
+}
+
+const withResponseFrom =
+  (replies: Map<string, AscStoreReply>) =>
+  (resource: Resource<ReviewAttributes>): AscReviewWithResponse => {
+    const responseId = resource.relationships?.response?.data?.id;
+    return {
+      ...toCustomerReview(resource),
+      response: responseId ? (replies.get(responseId) ?? null) : null,
+    };
+  };
 
 const olderThan = (
   review: AscCustomerReview | undefined,
@@ -85,6 +133,28 @@ export class AscReviewsApi {
       listPath(appId, query),
     )) {
       reviews.push(...page.map(toCustomerReview));
+      pages += 1;
+      if (pages >= query.maxPages || olderThan(reviews.at(-1), query.until)) {
+        break;
+      }
+    }
+    return reviews;
+  }
+
+  async customerReviewsWithResponses(
+    appId: string,
+    query: ReviewListQuery,
+  ): Promise<AscReviewWithResponse[]> {
+    const reviews: AscReviewWithResponse[] = [];
+    let pages = 0;
+    for await (const document of this.requester.documents<ReviewAttributes>(
+      listPath(appId, query, true),
+    )) {
+      reviews.push(
+        ...document.data.map(
+          withResponseFrom(storeRepliesById(document.included)),
+        ),
+      );
       pages += 1;
       if (pages >= query.maxPages || olderThan(reviews.at(-1), query.until)) {
         break;
