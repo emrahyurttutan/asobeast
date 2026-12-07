@@ -1,7 +1,9 @@
 import type { AscReviewWithResponse } from '../store-connect/asc-reviews-api';
 import {
   ascReplyUpdates,
+  replyCandidateFloor,
   replySyncWindow,
+  replyWrites,
   type ReplySyncReview,
 } from './asc-review-replies';
 
@@ -140,33 +142,123 @@ describe('ascReplyUpdates', () => {
 
 describe('replySyncWindow', () => {
   it('reads up to five pages back to the oldest unreplied review', () => {
-    const window = replySyncWindow([
-      stored({ id: 'a', reviewedAt: new Date('2026-11-20T00:00:00Z') }),
-      stored({ id: 'b', reviewedAt: new Date('2026-10-10T00:00:00Z') }),
-      stored({
-        id: 'c',
-        reviewedAt: new Date('2026-01-01T00:00:00Z'),
-        repliedAt: new Date('2026-01-02T00:00:00Z'),
-      }),
-    ]);
+    const window = replySyncWindow({
+      unreplied: 2,
+      undated: 0,
+      oldest: new Date('2026-10-10T00:00:00Z'),
+    });
 
     expect(window).toEqual({ until: '2026-10-07T00:00:00.000Z', maxPages: 5 });
   });
 
   it('reads one page when every review is replied', () => {
-    expect(
-      replySyncWindow([
-        stored({ repliedAt: new Date('2026-09-06T00:00:00Z') }),
-      ]),
-    ).toEqual({ until: null, maxPages: 1 });
+    expect(replySyncWindow({ unreplied: 0, undated: 0, oldest: null })).toEqual(
+      { until: null, maxPages: 1 },
+    );
   });
 
   it('reads five pages without a date when an unreplied review has no date', () => {
     expect(
-      replySyncWindow([
-        stored({ id: 'a' }),
-        stored({ id: 'b', reviewedAt: null }),
-      ]),
+      replySyncWindow({
+        unreplied: 2,
+        undated: 1,
+        oldest: new Date('2026-10-10T00:00:00Z'),
+      }),
     ).toEqual({ until: null, maxPages: 5 });
+  });
+});
+
+describe('replyCandidateFloor', () => {
+  it('reaches the lookback before the oldest candidate', () => {
+    expect(
+      replyCandidateFloor([
+        candidate({ id: 'a', createdDate: '2026-11-20T00:00:00Z' }),
+        candidate({ id: 'b', createdDate: '2026-10-10T00:00:00-07:00' }),
+      ]),
+    ).toEqual(new Date('2026-10-07T07:00:00Z'));
+  });
+
+  it('has no floor when a candidate date is unreadable', () => {
+    expect(
+      replyCandidateFloor([
+        candidate({ id: 'a' }),
+        candidate({ id: 'b', createdDate: 'yesterday' }),
+      ]),
+    ).toBeNull();
+  });
+
+  it('has no floor without candidates', () => {
+    expect(replyCandidateFloor([])).toBeNull();
+  });
+});
+
+describe('replyWrites', () => {
+  const answeredAt = new Date('2026-09-06T17:00:00Z');
+  const readReply = new Map<string, Date | null>([
+    ['a', null],
+    ['b', null],
+    ['c', answeredAt],
+    ['d', null],
+  ]);
+
+  it('checks unchanged reviews in one write per read reply state', () => {
+    const writes = replyWrites(
+      'app-1',
+      [
+        { id: 'a', data: { replyCheckedAt: checkedAt } },
+        { id: 'b', data: { replyCheckedAt: checkedAt } },
+        { id: 'c', data: { replyCheckedAt: checkedAt } },
+      ],
+      readReply,
+    );
+
+    expect(writes).toEqual([
+      {
+        where: { id: { in: ['a', 'b'] }, appId: 'app-1', repliedAt: null },
+        data: { replyCheckedAt: checkedAt },
+      },
+      {
+        where: { id: { in: ['c'] }, appId: 'app-1', repliedAt: answeredAt },
+        data: { replyCheckedAt: checkedAt },
+      },
+    ]);
+  });
+
+  it('writes a changed reply on its own row', () => {
+    const data = {
+      replyCheckedAt: checkedAt,
+      repliedAt: answeredAt,
+      replyText: STORE_REPLY,
+    };
+
+    expect(
+      replyWrites(
+        'app-1',
+        [
+          { id: 'a', data: { replyCheckedAt: checkedAt } },
+          { id: 'd', data },
+        ],
+        readReply,
+      ),
+    ).toEqual([
+      { where: { id: 'd', appId: 'app-1', repliedAt: null }, data },
+      {
+        where: { id: { in: ['a'] }, appId: 'app-1', repliedAt: null },
+        data: { replyCheckedAt: checkedAt },
+      },
+    ]);
+  });
+
+  it('splits a long check into bounded writes', () => {
+    const ids = Array.from({ length: 1001 }, (_, i) => `r${i}`);
+    const writes = replyWrites(
+      'app-1',
+      ids.map((id) => ({ id, data: { replyCheckedAt: checkedAt } })),
+      new Map(ids.map((id) => [id, null])),
+    );
+
+    expect(
+      writes.map((write) => (write.where.id as { in: string[] }).in.length),
+    ).toEqual([1000, 1]);
   });
 });

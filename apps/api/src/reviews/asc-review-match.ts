@@ -19,6 +19,16 @@ const trimmed = (value: string | null): string | null => {
   return text.length > 0 ? text : null;
 };
 
+/**
+ * The content a stored review and its App Store Connect record share. Two
+ * reviews with different keys never match, so callers may bucket on it.
+ */
+export const reviewContentKey = (
+  score: number,
+  text: string | null,
+  title: string | null,
+): string => JSON.stringify([score, trimmed(text), trimmed(title)]);
+
 const sameContent = (
   review: StoredReview,
   candidate: AscCustomerReview,
