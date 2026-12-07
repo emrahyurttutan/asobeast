@@ -3,6 +3,18 @@
 All notable changes to asobeast are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.0](https://github.com/emrahyurttutan/asobeast/compare/v2.2.0...v2.3.0) (2026-12-07)
+
+
+### Features
+
+* **api:** read app store replies from app store connect ([#11](https://github.com/emrahyurttutan/asobeast/issues/11)) ([b7063b6](https://github.com/emrahyurttutan/asobeast/commit/b7063b6f8a8c5876f4bca10404a7e9a2910c0093))
+
+
+### Performance
+
+* **api:** bound the app store reply sync and read replies when the feed gives up ([#13](https://github.com/emrahyurttutan/asobeast/issues/13)) ([b14635e](https://github.com/emrahyurttutan/asobeast/commit/b14635e9508a8f60ea568a16a3a44f4268101be9))
+
 ## [2.2.0](https://github.com/emrahyurttutan/asobeast/compare/v2.1.0...v2.2.0) (2026-12-04)
 
 
