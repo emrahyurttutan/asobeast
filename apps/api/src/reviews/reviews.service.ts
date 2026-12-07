@@ -100,23 +100,36 @@ export class ReviewsService {
     const expected = await this.expectsReviews(app.id);
     const retries =
       expected || payload.backfill ? EMPTY_ANSWER_RETRIES[app.store] : 0;
-    const fetched = await this.fetchPages(
-      provider,
-      app,
-      {
-        pages: payload.pages,
-        languages: payload.backfill
-          ? languages
-          : knownReviewLanguages(languages, app.reviewLanguages),
-      },
-      retries,
-    );
+    // Replies are read from App Store Connect, not the feed: a feed that
+    // fails or comes back empty on its last attempt still gets them read.
+    const syncReplies = async (): Promise<void> => {
+      if (app.store === Store.APP_STORE) await this.ascReplies.sync(app);
+    };
+    let fetched: Map<string, ReviewResult>;
+    try {
+      fetched = await this.fetchPages(
+        provider,
+        app,
+        {
+          pages: payload.pages,
+          languages: payload.backfill
+            ? languages
+            : knownReviewLanguages(languages, app.reviewLanguages),
+        },
+        retries,
+      );
+    } catch (error) {
+      if (finalAttempt) await syncReplies();
+      throw error;
+    }
     if (fetched.size === 0 && expected) {
-      return this.settleEmptyFeed(app, retries, finalAttempt);
+      const settled = this.settleEmptyFeed(app, retries, finalAttempt);
+      await syncReplies();
+      return settled;
     }
 
     const inserted = await this.storeFetched(app, fetched, payload.backfill);
-    if (app.store === Store.APP_STORE) await this.ascReplies.sync(app);
+    await syncReplies();
 
     if (payload.backfill) {
       await this.recordLanguages(app, languages);

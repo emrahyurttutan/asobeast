@@ -485,6 +485,59 @@ describe('ReviewsService silent block detection', () => {
     expect(replySync).not.toHaveBeenCalled();
   });
 
+  it('still reads App Store replies when the last attempt settles an empty feed', async () => {
+    const { service, replySync } = buildDeps({
+      pages: [[]],
+      existing: [],
+      storedAlready: true,
+    });
+
+    await expect(
+      settled(
+        service.syncReviews({ appId: 'app1', pages: 1, backfill: false }, true),
+      ),
+    ).resolves.toEqual([]);
+
+    expect(replySync).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reads App Store replies when the last feed attempt fails', async () => {
+    const { service, reviews, replySync } = buildDeps({
+      pages: [],
+      existing: [],
+      storedAlready: true,
+    });
+    const down = new Error('feed down');
+    reviews.mockReset();
+    reviews.mockRejectedValue(down);
+
+    await expect(
+      settled(
+        service.syncReviews({ appId: 'app1', pages: 1, backfill: false }, true),
+      ),
+    ).rejects.toBe(down);
+
+    expect(replySync).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the reply sync to the retry when a feed attempt fails', async () => {
+    const { service, reviews, replySync } = buildDeps({
+      pages: [],
+      existing: [],
+      storedAlready: true,
+    });
+    reviews.mockReset();
+    reviews.mockRejectedValue(new Error('feed down'));
+
+    await expect(
+      settled(
+        service.syncReviews({ appId: 'app1', pages: 1, backfill: false }),
+      ),
+    ).rejects.toThrow('feed down');
+
+    expect(replySync).not.toHaveBeenCalled();
+  });
+
   it('refuses an empty feed for an app that already has stored reviews', async () => {
     const { service, reviews, createManyAndReturn } = buildDeps({
       pages: [[]],
