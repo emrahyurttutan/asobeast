@@ -14,6 +14,8 @@ import { AppModule } from '../src/app.module';
 import { ReviewsService } from '../src/reviews/reviews.service';
 import { GOOGLE_PLAY_LIB } from '../src/store-providers/google-play.lib';
 import { StoreProviderRegistry } from '../src/store-providers/store-provider.registry';
+import { StoreConnectionService } from '../src/store-connect/store-connection.service';
+import type { AscReviewWithResponse } from '../src/store-connect/asc-reviews-api';
 import { asWorkspace } from './helpers/tenancy';
 import { testDb } from './helpers/test-db';
 import { ownerAgent, useCookies } from './helpers/session';
@@ -224,6 +226,103 @@ describe('ReviewsController (e2e)', () => {
         replyText: 'Thanks, fixed in 2.1',
       },
     ]);
+  });
+
+  it('reads App Store replies from App Store Connect onto the stored reviews', async () => {
+    const created = await prisma.app.create({
+      data: {
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        store: Store.APP_STORE,
+        storeAppId: '123',
+        country: 'us',
+        name: 'iOS App',
+      },
+    });
+    const feedReview = (reviewId: string, text: string, updatedAt: string) => ({
+      reviewId,
+      userName: 'sleepless',
+      score: 1,
+      title: 'Crashes',
+      text,
+      updatedAt: new Date(updatedAt),
+    });
+    jest.spyOn(app.get(StoreProviderRegistry), 'get').mockReturnValue({
+      store: Store.APP_STORE,
+      reviews: jest.fn().mockResolvedValue([
+        feedReview('a1', 'Closes on open', '2026-09-05T15:00:00.000Z'),
+        feedReview('a2', 'Freezes on save', '2026-09-06T15:00:00.000Z'),
+        // An old review with the same words: outside the candidates' reach,
+        // so it must not take a1's reply away by claiming it too.
+        feedReview('a3', 'Closes on open', '2025-01-05T15:00:00.000Z'),
+      ]),
+    } as unknown as ReturnType<StoreProviderRegistry['get']>);
+    const candidate = (
+      id: string,
+      body: string,
+      createdDate: string,
+      response: AscReviewWithResponse['response'],
+    ): AscReviewWithResponse => ({
+      id,
+      rating: 1,
+      title: 'Crashes',
+      body,
+      reviewerNickname: 'sleepless',
+      createdDate,
+      territory: 'USA',
+      response,
+    });
+    const customerReviewsWithResponses = jest.fn().mockResolvedValue([
+      candidate('asc-1', 'Closes on open', '2026-09-05T08:00:00-07:00', {
+        body: 'Fixed in 3.5',
+        lastModifiedDate: '2026-09-07T10:00:00-07:00',
+        state: 'PUBLISHED',
+      }),
+      candidate('asc-2', 'Freezes on save', '2026-09-06T08:00:00-07:00', null),
+    ]);
+    jest
+      .spyOn(app.get(StoreConnectionService), 'openAppStoreReviews')
+      .mockResolvedValue({
+        id: 'connection-1',
+        status: 'active',
+        api: { customerReviewsWithResponses },
+      } as unknown as Awaited<
+        ReturnType<StoreConnectionService['openAppStoreReviews']>
+      >);
+
+    await asWorkspace(app, () =>
+      app
+        .get(ReviewsService)
+        .syncReviews({ appId: created.id, pages: 1, backfill: true }),
+    );
+
+    expect(customerReviewsWithResponses).toHaveBeenCalledWith('123', {
+      territory: 'USA',
+      until: '2025-01-02T15:00:00.000Z',
+      maxPages: 5,
+    });
+    const rows = await prisma.review.findMany({
+      where: { appId: created.id },
+      orderBy: { reviewId: 'asc' },
+      select: {
+        reviewId: true,
+        repliedAt: true,
+        replyText: true,
+        replyCheckedAt: true,
+      },
+    });
+    expect(rows[0]).toMatchObject({
+      reviewId: 'a1',
+      repliedAt: new Date('2026-09-07T17:00:00.000Z'),
+      replyText: 'Fixed in 3.5',
+    });
+    expect(rows[0].replyCheckedAt).not.toBeNull();
+    expect(rows[1]).toMatchObject({ reviewId: 'a2', repliedAt: null });
+    expect(rows[1].replyCheckedAt).not.toBeNull();
+    expect(rows[2]).toMatchObject({
+      reviewId: 'a3',
+      repliedAt: null,
+      replyCheckedAt: null,
+    });
   });
 
   it('fills and refreshes the reply text of a review it already stored', async () => {
