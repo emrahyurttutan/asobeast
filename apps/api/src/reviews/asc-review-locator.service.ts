@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { appStoreTerritoryOf } from '@asobeast/shared';
 import { addDays } from '../analytics/analytics.support';
 import { PrismaService } from '../prisma/prisma.service';
+import { isUniqueViolation } from '../prisma/unique-violation';
 import type {
   AscReviewsApi,
   ReviewListQuery,
@@ -22,6 +23,7 @@ export class AscReviewNotFoundError extends Error {
 
 export interface LocatableReview extends StoredReview {
   id: string;
+  storeReviewId: string | null;
   reply: { storeReviewId: string | null } | null;
 }
 
@@ -52,8 +54,8 @@ export class AscReviewLocator {
     app: LocatableApp,
     review: LocatableReview,
   ): Promise<string> {
-    const remembered = review.reply?.storeReviewId;
-    if (remembered) return remembered;
+    const remembered = review.storeReviewId ?? review.reply?.storeReviewId;
+    if (remembered) return this.remember(review, remembered);
     const candidates = await api.customerReviews(
       app.storeAppId,
       listQuery(app.country, review),
@@ -66,6 +68,23 @@ export class AscReviewLocator {
         data: { storeReviewId: match.id },
       });
     }
-    return match.id;
+    return this.remember(review, match.id);
+  }
+
+  private async remember(
+    review: LocatableReview,
+    storeReviewId: string,
+  ): Promise<string> {
+    if (review.storeReviewId === storeReviewId) return storeReviewId;
+    try {
+      await this.prisma.review.updateMany({
+        where: { id: review.id },
+        data: { storeReviewId },
+      });
+    } catch (error) {
+      // another review row already holds this id; posting still works
+      if (!isUniqueViolation(error)) throw error;
+    }
+    return storeReviewId;
   }
 }
