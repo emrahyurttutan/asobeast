@@ -21,6 +21,7 @@ const storedReview = {
   reviewedAt: new Date('2026-10-10T00:00:00Z'),
   repliedAt: null,
   replyText: null,
+  storeReviewId: null,
 };
 
 const answered: AscReviewWithResponse = {
@@ -169,10 +170,11 @@ describe('AscReviewReplySync.sync', () => {
         ]),
     });
     findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
-      storedReview,
+      { ...storedReview, storeReviewId: 'asc-1' },
       {
         ...storedReview,
         id: 'review-2',
+        storeReviewId: 'asc-2',
         text: 'Second',
         reviewedAt: new Date('2026-10-12T00:00:00Z'),
       },

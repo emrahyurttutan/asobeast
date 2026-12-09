@@ -107,6 +107,7 @@ export class AscReviewReplySync {
         reviewedAt: true,
         repliedAt: true,
         replyText: true,
+        storeReviewId: true,
       },
     });
     const updates = ascReplyUpdates(stored, candidates, new Date());
