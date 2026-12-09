@@ -346,6 +346,41 @@ describe('AscReviewReplySync.run', () => {
     expect(message).toContain('were not read: Error');
   });
 
+  it('does not count a reply write that matched no review', async () => {
+    const { sync, updateMany } = build({});
+    updateMany.mockResolvedValueOnce({ count: 0 });
+
+    const summary = await sync.run();
+
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(summary).toEqual({ replyApps: 1, repliesChanged: 0 });
+  });
+
+  it('does not skip a unique violation raised by a check-only write', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const { sync, findMany, updateMany } = build({
+      answer: () => Promise.resolve([{ ...answered, response: null }]),
+    });
+    findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...storedReview, storeReviewId: 'asc-1' }]);
+    updateMany.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('unique', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    );
+
+    const summary = await sync.run();
+
+    expect(summary).toEqual({ replyApps: 0, repliesChanged: 0 });
+    const [message] = warn.mock.calls[0] as [string];
+    expect(message).toContain('were not read: PrismaClientKnownRequestError');
+    expect(message).not.toContain('another review already holds');
+  });
+
   it('loads reviews already linked to a candidate outside the date floor', async () => {
     const { sync, findMany } = build({});
 

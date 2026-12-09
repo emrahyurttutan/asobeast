@@ -170,8 +170,9 @@ export class AscReviewReplySync {
     const updates = ascReplyUpdates(stored, candidates, new Date());
     let changed = 0;
     for (const write of replyWrites(app.id, updates, readReply)) {
+      let written: { count: number };
       try {
-        await this.prisma.review.updateMany(write);
+        written = await this.prisma.review.updateMany(write);
       } catch (error) {
         // Another review already holds this store review id: skip the link
         // and keep the rest of the writes going.
@@ -183,7 +184,12 @@ export class AscReviewReplySync {
         }
         throw error;
       }
-      if (Object.keys(write.data).some((key) => key !== 'replyCheckedAt')) {
+      // A write guarded on the reply state read earlier matches nothing when a
+      // post or withdraw landed meanwhile; that is not a change of ours.
+      if (
+        written.count > 0 &&
+        Object.keys(write.data).some((key) => key !== 'replyCheckedAt')
+      ) {
         changed += 1;
       }
     }
