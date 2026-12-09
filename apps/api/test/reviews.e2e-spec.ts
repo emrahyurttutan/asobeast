@@ -14,8 +14,6 @@ import { AppModule } from '../src/app.module';
 import { ReviewsService } from '../src/reviews/reviews.service';
 import { GOOGLE_PLAY_LIB } from '../src/store-providers/google-play.lib';
 import { StoreProviderRegistry } from '../src/store-providers/store-provider.registry';
-import { StoreConnectionService } from '../src/store-connect/store-connection.service';
-import type { AscReviewWithResponse } from '../src/store-connect/asc-reviews-api';
 import { asWorkspace } from './helpers/tenancy';
 import { testDb } from './helpers/test-db';
 import { ownerAgent, useCookies } from './helpers/session';
