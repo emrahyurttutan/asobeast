@@ -14,6 +14,7 @@ import { DiscoveryHeaderError, DiscoveryLineError } from './discovery-report';
 import { refusalOf } from './asc-http-errors';
 import { AscKeywordFieldSync } from './asc-keyword-field-sync.service';
 import { AscFeaturingSync } from './asc-featuring-sync.service';
+import { AscReviewReplySync } from './asc-review-reply-sync.service';
 import {
   StoreConnectionService,
   type OpenedConnection,
@@ -87,6 +88,7 @@ export class AscReportSync {
     private readonly applier: StoreReportApplier,
     private readonly keywordFields: AscKeywordFieldSync,
     private readonly featuring: AscFeaturingSync,
+    private readonly replies: AscReviewReplySync,
   ) {}
 
   async run(finalAttempt = true): Promise<SyncSummary | null> {
@@ -108,10 +110,12 @@ export class AscReportSync {
         }
         await this.importKeywordFields(summary);
         await this.importFeaturingReads(summary);
+        await this.importReviewReplies(summary);
         throw error;
       }
       await this.importKeywordFields(summary);
       await this.importFeaturingReads(summary);
+      await this.importReviewReplies(summary);
       await this.connections.markSynced(
         STORE,
         outcome.reportAccess,
@@ -170,6 +174,28 @@ export class AscReportSync {
       }
       this.logger.warn(
         `the featuring reads wait for the next sync: ${messageOf(error)}`,
+      );
+    }
+  }
+
+  private async importReviewReplies(summary: SyncSummary): Promise<void> {
+    if (summary.rateLimited) {
+      return;
+    }
+    try {
+      const reads = await this.replies.run();
+      summary.replyApps = reads.replyApps;
+      summary.repliesChanged = reads.repliesChanged;
+    } catch (error) {
+      if (error instanceof AscRateLimitedError) {
+        summary.rateLimited = true;
+        return;
+      }
+      if (error instanceof AscRejectedKeyError) {
+        throw error;
+      }
+      this.logger.warn(
+        `the review reply reads wait for the next sync: ${messageOf(error)}`,
       );
     }
   }
