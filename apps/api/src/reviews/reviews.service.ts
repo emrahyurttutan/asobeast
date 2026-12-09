@@ -32,7 +32,6 @@ import {
   toReviewReplyItem,
   WITH_POSTER,
 } from './review-reply.mapper';
-import { AscReviewReplySync } from './asc-review-reply-sync.service';
 import { ReviewAlerts } from './review-alerts';
 import { ReviewInserts } from './review-inserts';
 import {
@@ -72,7 +71,6 @@ export class ReviewsService {
     private readonly registry: StoreProviderRegistry,
     private readonly alerts: ReviewAlerts,
     private readonly inserts: ReviewInserts,
-    private readonly ascReplies: AscReviewReplySync,
   ) {}
 
   async syncReviews(
@@ -100,36 +98,22 @@ export class ReviewsService {
     const expected = await this.expectsReviews(app.id);
     const retries =
       expected || payload.backfill ? EMPTY_ANSWER_RETRIES[app.store] : 0;
-    // Replies are read from App Store Connect, not the feed: a feed that
-    // fails or comes back empty on its last attempt still gets them read.
-    const syncReplies = async (): Promise<void> => {
-      if (app.store === Store.APP_STORE) await this.ascReplies.sync(app);
-    };
-    let fetched: Map<string, ReviewResult>;
-    try {
-      fetched = await this.fetchPages(
-        provider,
-        app,
-        {
-          pages: payload.pages,
-          languages: payload.backfill
-            ? languages
-            : knownReviewLanguages(languages, app.reviewLanguages),
-        },
-        retries,
-      );
-    } catch (error) {
-      if (finalAttempt) await syncReplies();
-      throw error;
-    }
+    const fetched = await this.fetchPages(
+      provider,
+      app,
+      {
+        pages: payload.pages,
+        languages: payload.backfill
+          ? languages
+          : knownReviewLanguages(languages, app.reviewLanguages),
+      },
+      retries,
+    );
     if (fetched.size === 0 && expected) {
-      const settled = this.settleEmptyFeed(app, retries, finalAttempt);
-      await syncReplies();
-      return settled;
+      return this.settleEmptyFeed(app, retries, finalAttempt);
     }
 
     const inserted = await this.storeFetched(app, fetched, payload.backfill);
-    await syncReplies();
 
     if (payload.backfill) {
       await this.recordLanguages(app, languages);
