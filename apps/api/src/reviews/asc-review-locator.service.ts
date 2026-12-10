@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { appStoreTerritoryOf } from '@asobeast/shared';
 import { addDays } from '../analytics/analytics.support';
 import { PrismaService } from '../prisma/prisma.service';
@@ -28,6 +28,7 @@ export interface LocatableReview extends StoredReview {
 }
 
 export interface LocatableApp {
+  id: string;
   storeAppId: string;
   country: string;
 }
@@ -47,6 +48,8 @@ const listQuery = (
 
 @Injectable()
 export class AscReviewLocator {
+  private readonly logger = new Logger(AscReviewLocator.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   async locate(
@@ -55,25 +58,53 @@ export class AscReviewLocator {
     review: LocatableReview,
   ): Promise<string> {
     const remembered = review.storeReviewId ?? review.reply?.storeReviewId;
-    if (remembered) return this.remember(review, remembered);
-    const candidates = await api.customerReviews(
+    // An id the review or its reply already remembered is theirs; a unique
+    // violation then only means another row also holds a copy of it.
+    if (remembered) return this.remember(review, remembered, true);
+    const found = await api.customerReviews(
       app.storeAppId,
       listQuery(app.country, review),
     );
+    const candidates = await this.unheld(app, review, found);
     const match = matchCustomerReview(review, candidates);
     if (!match) throw new AscReviewNotFoundError();
+    await this.remember(review, match.id, false);
     if (review.reply) {
       await this.prisma.reviewReply.updateMany({
         where: { reviewId: review.id },
         data: { storeReviewId: match.id },
       });
     }
-    return this.remember(review, match.id);
+    return match.id;
+  }
+
+  /** Drops the candidates another review of the app is already linked to. */
+  private async unheld<T extends { id: string }>(
+    app: LocatableApp,
+    review: LocatableReview,
+    candidates: T[],
+  ): Promise<T[]> {
+    if (candidates.length === 0) return candidates;
+    const held = await this.prisma.review.findMany({
+      where: {
+        appId: app.id,
+        storeReviewId: { in: candidates.map((candidate) => candidate.id) },
+        id: { not: review.id },
+      },
+      select: { storeReviewId: true },
+    });
+    if (held.length === 0) return candidates;
+    const taken = new Set(held.map((row) => row.storeReviewId));
+    this.logger.warn(
+      `App Store reply lookup for app ${app.id} skipped candidates another review already holds`,
+    );
+    return candidates.filter((candidate) => !taken.has(candidate.id));
   }
 
   private async remember(
     review: LocatableReview,
     storeReviewId: string,
+    known: boolean,
   ): Promise<string> {
     if (review.storeReviewId === storeReviewId) return storeReviewId;
     try {
@@ -82,8 +113,10 @@ export class AscReviewLocator {
         data: { storeReviewId },
       });
     } catch (error) {
-      // another review row already holds this id; posting still works
       if (!isUniqueViolation(error)) throw error;
+      // A freshly found id another review took in the meantime belongs to
+      // that review: posting to it would answer the wrong review.
+      if (!known) throw new AscReviewNotFoundError();
     }
     return storeReviewId;
   }

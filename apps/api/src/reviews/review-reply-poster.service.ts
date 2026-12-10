@@ -268,6 +268,7 @@ export class ReviewReplyPoster {
     const app = await this.prisma.app.findFirst({
       where: { id: appId },
       select: {
+        id: true,
         store: true,
         storeAppId: true,
         country: true,
