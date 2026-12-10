@@ -78,7 +78,9 @@ function build(status: OpenedConnection['status'] = 'active') {
     run: jest.fn().mockResolvedValue({ nominations: 0, promoText: 0 }),
   };
   const replies = {
-    run: jest.fn().mockResolvedValue({ replyApps: 0, repliesChanged: 0 }),
+    run: jest
+      .fn()
+      .mockResolvedValue({ replyApps: 0, repliesChanged: 0, repliesLinked: 0 }),
   };
   const prisma = {
     storeReportRequest: {
@@ -653,11 +655,16 @@ describe('AscReportSync', () => {
 
   it('reports the reply reads beside the featuring reads', async () => {
     const { service, replies } = build();
-    replies.run.mockResolvedValue({ replyApps: 2, repliesChanged: 5 });
+    replies.run.mockResolvedValue({
+      replyApps: 2,
+      repliesChanged: 5,
+      repliesLinked: 3,
+    });
 
     await expect(service.run()).resolves.toMatchObject({
       replyApps: 2,
       repliesChanged: 5,
+      repliesLinked: 3,
     });
   });
 

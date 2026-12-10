@@ -233,6 +233,7 @@ describe('App Store replies read from App Store Connect (e2e)', () => {
 
     await expect(storeSync()).resolves.not.toBeNull();
 
+    expect(reviewCalls().length).toBeGreaterThan(0);
     const list = await listOf();
     expect(list.reviews).toHaveLength(2);
     expect(list.counts).toMatchObject({ needsReply: 2, replied: 0 });

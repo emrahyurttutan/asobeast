@@ -214,7 +214,12 @@ describe('AscReviewReplySync.run', () => {
     const [{ where, data }] = updateMany.mock.calls[0] as [
       { where: unknown; data: Record<string, unknown> },
     ];
-    expect(where).toEqual({ id: 'review-1', appId: 'app-1', repliedAt: null });
+    expect(where).toEqual({
+      id: 'review-1',
+      appId: 'app-1',
+      repliedAt: null,
+      storeReviewId: null,
+    });
     expect(data.replyCheckedAt).toBeInstanceOf(Date);
     expect(data.repliedAt).toEqual(new Date('2026-10-11T17:00:00Z'));
     expect(data.replyText).toBe(STORE_REPLY);
@@ -256,7 +261,11 @@ describe('AscReviewReplySync.run', () => {
 
     expect(customerReviewsWithResponses).toHaveBeenCalledTimes(2);
     expect(updateMany).toHaveBeenCalledTimes(1);
-    expect(summary).toEqual({ replyApps: 1, repliesChanged: 1 });
+    expect(summary).toEqual({
+      replyApps: 1,
+      repliesChanged: 1,
+      repliesLinked: 1,
+    });
     expect(warn).toHaveBeenCalledTimes(1);
     const [message] = warn.mock.calls[0] as [string];
     expect(message).toContain('app-1');
@@ -324,7 +333,11 @@ describe('AscReviewReplySync.run', () => {
     const summary = await sync.run();
 
     expect(updateMany).toHaveBeenCalledTimes(2);
-    expect(summary).toEqual({ replyApps: 1, repliesChanged: 1 });
+    expect(summary).toEqual({
+      replyApps: 1,
+      repliesChanged: 1,
+      repliesLinked: 1,
+    });
     expect(warn).toHaveBeenCalledTimes(1);
     const [message] = warn.mock.calls[0] as [string];
     expect(message).toContain('app-1');
@@ -341,7 +354,11 @@ describe('AscReviewReplySync.run', () => {
 
     const summary = await sync.run();
 
-    expect(summary).toEqual({ replyApps: 0, repliesChanged: 0 });
+    expect(summary).toEqual({
+      replyApps: 0,
+      repliesChanged: 0,
+      repliesLinked: 0,
+    });
     const [message] = warn.mock.calls[0] as [string];
     expect(message).toContain('were not read: Error');
   });
@@ -353,7 +370,11 @@ describe('AscReviewReplySync.run', () => {
     const summary = await sync.run();
 
     expect(updateMany).toHaveBeenCalledTimes(1);
-    expect(summary).toEqual({ replyApps: 1, repliesChanged: 0 });
+    expect(summary).toEqual({
+      replyApps: 1,
+      repliesChanged: 0,
+      repliesLinked: 0,
+    });
   });
 
   it('does not skip a unique violation raised by a check-only write', async () => {
@@ -375,7 +396,11 @@ describe('AscReviewReplySync.run', () => {
 
     const summary = await sync.run();
 
-    expect(summary).toEqual({ replyApps: 0, repliesChanged: 0 });
+    expect(summary).toEqual({
+      replyApps: 0,
+      repliesChanged: 0,
+      repliesLinked: 0,
+    });
     const [message] = warn.mock.calls[0] as [string];
     expect(message).toContain('were not read: PrismaClientKnownRequestError');
     expect(message).not.toContain('another review already holds');
@@ -404,7 +429,25 @@ describe('AscReviewReplySync.run', () => {
 
     const summary = await sync.run();
 
-    expect(summary).toEqual({ replyApps: 2, repliesChanged: 2 });
+    expect(summary).toEqual({
+      replyApps: 2,
+      repliesChanged: 2,
+      repliesLinked: 2,
+    });
+  });
+
+  it('counts a link without a reply as linked, not as a changed reply', async () => {
+    const { sync } = build({
+      answer: () => Promise.resolve([{ ...answered, response: null }]),
+    });
+
+    const summary = await sync.run();
+
+    expect(summary).toEqual({
+      replyApps: 1,
+      repliesChanged: 0,
+      repliesLinked: 1,
+    });
   });
 
   it('counts a check of unanswered reviews as no change', async () => {
@@ -417,7 +460,11 @@ describe('AscReviewReplySync.run', () => {
 
     const summary = await sync.run();
 
-    expect(summary).toEqual({ replyApps: 1, repliesChanged: 0 });
+    expect(summary).toEqual({
+      replyApps: 1,
+      repliesChanged: 0,
+      repliesLinked: 0,
+    });
   });
 
   it('warns once per app the key cannot read, then only logs it', async () => {
@@ -498,6 +545,7 @@ describe('AscReviewReplySync.run', () => {
       id: 'review-1',
       appId: 'app-1',
       repliedAt: postedAt,
+      storeReviewId: null,
     });
   });
 

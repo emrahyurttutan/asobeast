@@ -173,6 +173,11 @@ export function ascReplyUpdates(
 const onlyChecks = (data: Prisma.ReviewUpdateManyMutationInput): boolean =>
   Object.keys(data).every((key) => key === 'replyCheckedAt');
 
+/** True when the update brings in a reply or a new reply state. */
+export const changesReply = (
+  data: Prisma.ReviewUpdateManyMutationInput,
+): boolean => data.repliedAt !== undefined || data.replyText !== undefined;
+
 /**
  * Turns reply updates into guarded writes. A changed reply gets its own
  * write; reviews that only record the check share one write per reply state
@@ -193,7 +198,16 @@ export function replyWrites(
   for (const { id, data } of updates) {
     const repliedAt = readReply.get(id) ?? null;
     if (!onlyChecks(data)) {
-      writes.push({ where: { id, appId, repliedAt }, data });
+      writes.push({
+        where: {
+          id,
+          appId,
+          repliedAt,
+          // a link the locator wrote during the read stays
+          ...(linksReview(data) ? { storeReviewId: null } : {}),
+        },
+        data,
+      });
       continue;
     }
     const state = repliedAt?.getTime() ?? null;

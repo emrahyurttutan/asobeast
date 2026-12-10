@@ -186,6 +186,7 @@ export class AscReportSync {
       const reads = await this.replies.run();
       summary.replyApps = reads.replyApps;
       summary.repliesChanged = reads.repliesChanged;
+      summary.repliesLinked = reads.repliesLinked;
     } catch (error) {
       if (error instanceof AscRateLimitedError) {
         summary.rateLimited = true;

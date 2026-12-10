@@ -321,6 +321,22 @@ describe('replyWrites', () => {
     ]);
   });
 
+  it('guards a link on the review still having none', () => {
+    const data = { replyCheckedAt: checkedAt, storeReviewId: 'asc-1' };
+
+    expect(replyWrites('app-1', [{ id: 'd', data }], readReply)).toEqual([
+      {
+        where: {
+          id: 'd',
+          appId: 'app-1',
+          repliedAt: null,
+          storeReviewId: null,
+        },
+        data,
+      },
+    ]);
+  });
+
   it('splits a long check into bounded writes', () => {
     const ids = Array.from({ length: 1001 }, (_, i) => `r${i}`);
     const writes = replyWrites(

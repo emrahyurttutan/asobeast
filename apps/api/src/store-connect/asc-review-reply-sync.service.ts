@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma, Store } from '@prisma/client';
+import { Store } from '@prisma/client';
 import { appStoreTerritoryOf } from '@asobeast/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { isUniqueViolation } from '../prisma/unique-violation';
 import { StoreConnectionService } from './store-connection.service';
 import {
   AscError,
@@ -11,6 +12,7 @@ import {
 } from './asc-errors';
 import {
   ascReplyUpdates,
+  changesReply,
   linksReview,
   replyCandidateFloor,
   replySyncWindow,
@@ -30,19 +32,17 @@ export interface ReplySyncApp {
 export interface ReplySyncSummary {
   replyApps: number;
   repliesChanged: number;
+  repliesLinked: number;
 }
 
 /** What one app's read came to: whether Apple answered, and what was written. */
 interface AppOutcome {
   answered: boolean;
   changed: number;
+  linked: number;
 }
 
-const NOT_ASKED: AppOutcome = { answered: false, changed: 0 };
-
-const isUniqueViolation = (error: unknown): boolean =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === 'P2002';
+const NOT_ASKED: AppOutcome = { answered: false, changed: 0, linked: 0 };
 
 const failureOf = (error: unknown): string => {
   if (!(error instanceof Error)) return 'unknown error';
@@ -80,7 +80,7 @@ export class AscReviewReplySync {
   async run(): Promise<ReplySyncSummary> {
     const opened = await this.connections.openAppStoreReviews();
     if (!opened || opened.status === 'rejected') {
-      return { replyApps: 0, repliesChanged: 0 };
+      return { replyApps: 0, repliesChanged: 0, repliesLinked: 0 };
     }
     const apps = await this.prisma.app.findMany({
       where: { store: STORE, isCompetitor: false },
@@ -89,11 +89,13 @@ export class AscReviewReplySync {
     });
     let replyApps = 0;
     let repliesChanged = 0;
+    let repliesLinked = 0;
     for (const app of apps) {
       try {
         const outcome = await this.read(opened.api, app);
         if (outcome.answered) replyApps += 1;
         repliesChanged += outcome.changed;
+        repliesLinked += outcome.linked;
       } catch (error) {
         if (
           error instanceof AscRateLimitedError ||
@@ -104,7 +106,7 @@ export class AscReviewReplySync {
         this.report(app, error);
       }
     }
-    return { replyApps, repliesChanged };
+    return { replyApps, repliesChanged, repliesLinked };
   }
 
   private report(app: ReplySyncApp, error: unknown): void {
@@ -138,7 +140,8 @@ export class AscReviewReplySync {
       ...replySyncWindow(pending),
     });
     this.unreadable.delete(app.id);
-    if (candidates.length === 0) return { answered: true, changed: 0 };
+    if (candidates.length === 0)
+      return { answered: true, changed: 0, linked: 0 };
     const floor = replyCandidateFloor(candidates);
     const stored = await this.prisma.review.findMany({
       where: {
@@ -169,6 +172,7 @@ export class AscReviewReplySync {
     });
     const updates = ascReplyUpdates(stored, candidates, new Date());
     let changed = 0;
+    let linked = 0;
     for (const write of replyWrites(app.id, updates, readReply)) {
       let written: { count: number };
       try {
@@ -186,14 +190,12 @@ export class AscReviewReplySync {
       }
       // A write guarded on the reply state read earlier matches nothing when a
       // post or withdraw landed meanwhile; that is not a change of ours.
-      if (
-        written.count > 0 &&
-        Object.keys(write.data).some((key) => key !== 'replyCheckedAt')
-      ) {
-        changed += 1;
+      if (written.count > 0) {
+        if (changesReply(write.data)) changed += 1;
+        if (linksReview(write.data)) linked += 1;
       }
     }
-    return { answered: true, changed };
+    return { answered: true, changed, linked };
   }
 
   /** Null when the app has no stored reviews to carry a reply. */
