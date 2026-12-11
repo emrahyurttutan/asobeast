@@ -3,12 +3,14 @@ import { Store } from '@prisma/client';
 import type { ReviewList, StoreConnectionState } from '@asobeast/shared';
 import { DEFAULT_WORKSPACE_ID } from '../src/common/tenancy/default-workspace';
 import { ReviewsService } from '../src/reviews/reviews.service';
+import { StoreReportSyncService } from '../src/store-connect/store-report-sync.service';
 import type { StoreProviderRegistry } from '../src/store-providers/store-provider.registry';
 import type { ReviewResult } from '../src/store-providers/types';
 import { ownerAgent } from './helpers/session';
 import {
   answer,
   CONNECTION_REQUEST,
+  pauseStoreReports,
   refusal,
   startStoreConnectApp,
   type StoreConnectHarness,
@@ -103,6 +105,11 @@ describe('App Store replies read from App Store Connect (e2e)', () => {
         .syncReviews({ appId, pages: 1, backfill: false }),
     );
 
+  const storeSync = () =>
+    asWorkspace(harness.app, () =>
+      harness.app.get(StoreReportSyncService).run('APP_STORE', true),
+    );
+
   const listOf = async (query = '') =>
     (await owner.get(`/apps/${appId}/reviews${query}`).expect(200))
       .body as ReviewList;
@@ -140,6 +147,7 @@ describe('App Store replies read from App Store Connect (e2e)', () => {
       'TRUNCATE TABLE "App", "Keyword" RESTART IDENTITY CASCADE',
     );
     await obliterateQueues(harness.app);
+    await pauseStoreReports(harness.app);
     await clearRateLimitCounters(harness.app);
     const app = await harness.prisma.app.create({
       data: {
@@ -160,11 +168,12 @@ describe('App Store replies read from App Store Connect (e2e)', () => {
     await harness.prisma.$disconnect();
   });
 
-  it('marks an App Store review answered in App Store Connect as replied', async () => {
+  it('marks an App Store review answered in App Store Connect as replied after the store connect sync', async () => {
     await connectAppStore();
     harness.asc.on('GET', /customerReviews/, answer(WITH_RESPONSES));
 
     await sync();
+    await storeSync();
 
     const replied = await listOf('?replyState=replied');
     expect(replied.reviews.map((review) => review.reviewId)).toEqual(['rss-1']);
@@ -175,7 +184,10 @@ describe('App Store replies read from App Store Connect (e2e)', () => {
     );
   });
 
-  it('asks App Store Connect nothing without a connection', async () => {
+  it('leaves the reply state alone after a review sync alone', async () => {
+    await connectAppStore();
+    harness.asc.on('GET', /customerReviews/, answer(WITH_RESPONSES));
+
     await sync();
 
     expect(reviewCalls()).toHaveLength(0);
@@ -184,13 +196,46 @@ describe('App Store replies read from App Store Connect (e2e)', () => {
     expect(list.counts).toMatchObject({ needsReply: 2, replied: 0 });
   });
 
-  it('keeps the feed sync when App Store Connect fails', async () => {
+  it('remembers the matched id and keeps the reply when the review text later changes', async () => {
+    await connectAppStore();
+    harness.asc.on('GET', /customerReviews/, answer(WITH_RESPONSES));
+    await sync();
+    await storeSync();
+
+    await harness.prisma.review.updateMany({
+      where: { appId, reviewId: 'rss-1' },
+      data: { text: 'Every time I open it the app closes. Edited.' },
+    });
+    await storeSync();
+
+    const remembered = await harness.prisma.review.findFirstOrThrow({
+      where: { appId, reviewId: 'rss-1' },
+    });
+    expect(remembered.storeReviewId).toBe('asc-1');
+    const replied = await listOf('?replyState=replied');
+    expect(replied.reviews.map((review) => review.reviewId)).toEqual(['rss-1']);
+    expect(replied.reviews[0].replyText).toBe(STORE_REPLY);
+  });
+
+  it('asks App Store Connect nothing without a connection', async () => {
+    await sync();
+    await storeSync();
+
+    expect(reviewCalls()).toHaveLength(0);
+    const list = await listOf();
+    expect(list.reviews).toHaveLength(2);
+    expect(list.counts).toMatchObject({ needsReply: 2, replied: 0 });
+  });
+
+  it('keeps the report sync when App Store Connect fails the reply read', async () => {
     await connectAppStore();
     const before = await appStoreConnection();
+    await sync();
     harness.asc.on('GET', /customerReviews/, refusal(500, 'UNEXPECTED_ERROR'));
 
-    await expect(sync()).resolves.toHaveLength(2);
+    await expect(storeSync()).resolves.not.toBeNull();
 
+    expect(reviewCalls().length).toBeGreaterThan(0);
     const list = await listOf();
     expect(list.reviews).toHaveLength(2);
     expect(list.counts).toMatchObject({ needsReply: 2, replied: 0 });

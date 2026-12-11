@@ -188,6 +188,7 @@ export class ReviewReplyPoster {
     review: PostTarget['review'],
     text: string,
   ): Promise<{ storeReviewId: string; response: AscReviewResponse }> {
+    const remembered = review.storeReviewId ?? review.reply?.storeReviewId;
     const storeReviewId = await this.locator.locate(api, app, review);
     try {
       return {
@@ -195,10 +196,11 @@ export class ReviewReplyPoster {
         response: await api.respond(storeReviewId, text),
       };
     } catch (error) {
-      if (!review.reply?.storeReviewId || !isMissing(error)) throw error;
+      if (!remembered || !isMissing(error)) throw error;
       const located = await this.locator.locate(api, app, {
         ...review,
-        reply: { ...review.reply, storeReviewId: null },
+        storeReviewId: null,
+        reply: review.reply && { ...review.reply, storeReviewId: null },
       });
       return {
         storeReviewId: located,
@@ -266,6 +268,7 @@ export class ReviewReplyPoster {
     const app = await this.prisma.app.findFirst({
       where: { id: appId },
       select: {
+        id: true,
         store: true,
         storeAppId: true,
         country: true,
@@ -279,6 +282,7 @@ export class ReviewReplyPoster {
       select: {
         id: true,
         reviewId: true,
+        storeReviewId: true,
         userName: true,
         score: true,
         title: true,

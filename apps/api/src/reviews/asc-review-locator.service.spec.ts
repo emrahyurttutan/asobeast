@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import type {
   AscCustomerReview,
@@ -18,6 +19,7 @@ const REVIEW: LocatableReview = {
   title: 'Crashes on launch',
   text: 'Every time I open it the app closes.',
   reviewedAt: new Date('2026-09-05T15:12:00.000Z'),
+  storeReviewId: null,
   reply: { storeReviewId: null },
 };
 
@@ -31,12 +33,16 @@ const MATCH: AscCustomerReview = {
   territory: 'USA',
 };
 
-const APP = { storeAppId: '123', country: 'us' };
+const APP = { id: 'app-1', storeAppId: '123', country: 'us' };
 
 function build(candidates: AscCustomerReview[] = [MATCH]) {
   const api = { customerReviews: jest.fn().mockResolvedValue(candidates) };
   const prisma = {
     reviewReply: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    review: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
   const locator = new AscReviewLocator(prisma as unknown as PrismaService);
   const locate = (review: LocatableReview = REVIEW, app = APP) =>
@@ -53,6 +59,106 @@ describe('AscReviewLocator', () => {
     ).resolves.toBe('asc-known');
     expect(api.customerReviews).not.toHaveBeenCalled();
     expect(prisma.reviewReply.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('uses the id remembered on the review before the reply', async () => {
+    const { api, prisma, locate } = build();
+
+    await expect(
+      locate({
+        ...REVIEW,
+        storeReviewId: 'asc-review',
+        reply: { storeReviewId: 'asc-reply' },
+      }),
+    ).resolves.toBe('asc-review');
+    expect(api.customerReviews).not.toHaveBeenCalled();
+    expect(prisma.review.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('copies the reply id onto a review that does not remember one', async () => {
+    const { api, prisma, locate } = build();
+
+    await expect(
+      locate({ ...REVIEW, reply: { storeReviewId: 'asc-reply' } }),
+    ).resolves.toBe('asc-reply');
+    expect(api.customerReviews).not.toHaveBeenCalled();
+    expect(prisma.review.updateMany).toHaveBeenCalledWith({
+      where: { id: 'rev-1' },
+      data: { storeReviewId: 'asc-reply' },
+    });
+  });
+
+  it('writes the located id onto the review', async () => {
+    const { prisma, locate } = build();
+
+    await expect(locate({ ...REVIEW, reply: null })).resolves.toBe(MATCH.id);
+    expect(prisma.review.updateMany).toHaveBeenCalledWith({
+      where: { id: 'rev-1' },
+      data: { storeReviewId: MATCH.id },
+    });
+  });
+
+  it('still returns an id a review remembered when another review holds it', async () => {
+    const { api, prisma, locate } = build();
+    prisma.review.updateMany.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('unique', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    );
+
+    await expect(
+      locate({ ...REVIEW, reply: { storeReviewId: 'asc-reply' } }),
+    ).resolves.toBe('asc-reply');
+    expect(api.customerReviews).not.toHaveBeenCalled();
+  });
+
+  it('does not post to a freshly found id another review took meanwhile', async () => {
+    const { prisma, locate } = build();
+    prisma.review.updateMany.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('unique', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    );
+
+    await expect(locate()).rejects.toBeInstanceOf(AscReviewNotFoundError);
+  });
+
+  it('does not offer a candidate another review of the app holds', async () => {
+    const { prisma, locate } = build();
+    prisma.review.findMany.mockResolvedValueOnce([{ storeReviewId: MATCH.id }]);
+
+    await expect(locate()).rejects.toBeInstanceOf(AscReviewNotFoundError);
+    expect(prisma.review.findMany).toHaveBeenCalledWith({
+      where: {
+        appId: 'app-1',
+        storeReviewId: { in: [MATCH.id] },
+        id: { not: 'rev-1' },
+      },
+      select: { storeReviewId: true },
+    });
+    expect(prisma.review.updateMany).not.toHaveBeenCalled();
+    expect(prisma.reviewReply.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('picks the free candidate when its twin is held by another review', async () => {
+    const twin = { ...MATCH, id: 'asc-twin' };
+    const { prisma, locate } = build([twin, MATCH]);
+    prisma.review.findMany.mockResolvedValueOnce([{ storeReviewId: twin.id }]);
+
+    await expect(locate()).resolves.toBe(MATCH.id);
+    expect(prisma.review.updateMany).toHaveBeenCalledWith({
+      where: { id: 'rev-1' },
+      data: { storeReviewId: MATCH.id },
+    });
+  });
+
+  it('does not hide other failures of the review write', async () => {
+    const { prisma, locate } = build();
+    prisma.review.updateMany.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(locate()).rejects.toThrow('db down');
   });
 
   it('lists the home territory at the review rating newest first down to three days before the review, within the page cap, and remembers the match', async () => {
@@ -75,7 +181,7 @@ describe('AscReviewLocator', () => {
   it('lists without a territory for a storefront without an alpha-3 code', async () => {
     const { api, locate } = build();
 
-    await locate(REVIEW, { storeAppId: '123', country: 'zz' });
+    await locate(REVIEW, { id: 'app-1', storeAppId: '123', country: 'zz' });
 
     expect(api.customerReviews).toHaveBeenCalledWith(
       '123',

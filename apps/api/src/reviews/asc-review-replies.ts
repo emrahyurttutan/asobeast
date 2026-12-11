@@ -19,6 +19,7 @@ export const ASC_REPLY_CHECK_BATCH = 1000;
 
 export interface ReplySyncReview extends StoredReview {
   id: string;
+  storeReviewId: string | null;
   repliedAt: Date | null;
   replyText: string | null;
 }
@@ -95,13 +96,45 @@ function replyChanges(
   };
 }
 
+/** True when the update ties a stored review to its App Store Connect id. */
+export const linksReview = (data: ReviewReplyUpdate['data']): boolean =>
+  data.storeReviewId !== undefined;
+
+/**
+ * A linked review is matched only by its remembered id: when that candidate
+ * is not in the read, it gets no update. Candidates any stored review is
+ * linked to never reach content matching, so an unlinked twin cannot take
+ * them. Unlinked reviews match the rest by content and are linked to the
+ * candidate they match, unless two of them claim the same candidate.
+ */
 export function ascReplyUpdates(
   stored: ReplySyncReview[],
   candidates: AscReviewWithResponse[],
   checkedAt: Date,
 ): ReviewReplyUpdate[] {
+  const byId = new Map(
+    candidates.map((candidate) => [candidate.id, candidate]),
+  );
+  const updates: ReviewReplyUpdate[] = [];
+  const linkedIds = new Set<string>();
+  const unlinked: ReplySyncReview[] = [];
+  for (const review of stored) {
+    if (review.storeReviewId === null) {
+      unlinked.push(review);
+      continue;
+    }
+    linkedIds.add(review.storeReviewId);
+    const match = byId.get(review.storeReviewId);
+    if (match) {
+      updates.push({
+        id: review.id,
+        data: replyChanges(review, match.response, checkedAt),
+      });
+    }
+  }
   const byContent = new Map<string, AscReviewWithResponse[]>();
   for (const candidate of candidates) {
+    if (linkedIds.has(candidate.id)) continue;
     const key = reviewContentKey(
       candidate.rating,
       candidate.body,
@@ -111,7 +144,7 @@ export function ascReplyUpdates(
     if (bucket) bucket.push(candidate);
     else byContent.set(key, [candidate]);
   }
-  const matches = stored.flatMap((review) => {
+  const matches = unlinked.flatMap((review) => {
     const match = matchCustomerReview(
       review,
       byContent.get(
@@ -124,16 +157,26 @@ export function ascReplyUpdates(
   for (const { match } of matches) {
     claims.set(match.id, (claims.get(match.id) ?? 0) + 1);
   }
-  return matches
-    .filter(({ match }) => claims.get(match.id) === 1)
-    .map(({ review, match }) => ({
+  for (const { review, match } of matches) {
+    if (claims.get(match.id) !== 1) continue;
+    updates.push({
       id: review.id,
-      data: replyChanges(review, match.response, checkedAt),
-    }));
+      data: {
+        ...replyChanges(review, match.response, checkedAt),
+        storeReviewId: match.id,
+      },
+    });
+  }
+  return updates;
 }
 
 const onlyChecks = (data: Prisma.ReviewUpdateManyMutationInput): boolean =>
   Object.keys(data).every((key) => key === 'replyCheckedAt');
+
+/** True when the update brings in a reply or a new reply state. */
+export const changesReply = (
+  data: Prisma.ReviewUpdateManyMutationInput,
+): boolean => data.repliedAt !== undefined || data.replyText !== undefined;
 
 /**
  * Turns reply updates into guarded writes. A changed reply gets its own
@@ -155,7 +198,16 @@ export function replyWrites(
   for (const { id, data } of updates) {
     const repliedAt = readReply.get(id) ?? null;
     if (!onlyChecks(data)) {
-      writes.push({ where: { id, appId, repliedAt }, data });
+      writes.push({
+        where: {
+          id,
+          appId,
+          repliedAt,
+          // a link the locator wrote during the read stays
+          ...(linksReview(data) ? { storeReviewId: null } : {}),
+        },
+        data,
+      });
       continue;
     }
     const state = repliedAt?.getTime() ?? null;

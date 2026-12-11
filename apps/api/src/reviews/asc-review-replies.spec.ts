@@ -1,6 +1,7 @@
 import type { AscReviewWithResponse } from '../store-connect/asc-reviews-api';
 import {
   ascReplyUpdates,
+  linksReview,
   replyCandidateFloor,
   replySyncWindow,
   replyWrites,
@@ -17,6 +18,7 @@ const stored = (overrides: Partial<ReplySyncReview> = {}): ReplySyncReview => ({
   title: 'Crashes on launch',
   text: 'Every time I open it the app closes.',
   reviewedAt: new Date('2026-09-05T15:12:00Z'),
+  storeReviewId: null,
   repliedAt: null,
   replyText: null,
   ...overrides,
@@ -49,6 +51,7 @@ describe('ascReplyUpdates', () => {
           replyCheckedAt: checkedAt,
           repliedAt: new Date('2026-09-06T17:00:00Z'),
           replyText: STORE_REPLY,
+          storeReviewId: 'asc-1',
         },
       },
     ]);
@@ -57,7 +60,12 @@ describe('ascReplyUpdates', () => {
   it('only marks a matched review without a reply as checked', () => {
     expect(
       ascReplyUpdates([stored()], [candidate({ response: null })], checkedAt),
-    ).toEqual([{ id: 'review-1', data: { replyCheckedAt: checkedAt } }]);
+    ).toEqual([
+      {
+        id: 'review-1',
+        data: { replyCheckedAt: checkedAt, storeReviewId: 'asc-1' },
+      },
+    ]);
   });
 
   it('writes nothing but the check when the reply is already known', () => {
@@ -67,7 +75,10 @@ describe('ascReplyUpdates', () => {
     });
 
     expect(ascReplyUpdates([known], [candidate()], checkedAt)).toEqual([
-      { id: 'review-1', data: { replyCheckedAt: checkedAt } },
+      {
+        id: 'review-1',
+        data: { replyCheckedAt: checkedAt, storeReviewId: 'asc-1' },
+      },
     ]);
   });
 
@@ -83,7 +94,10 @@ describe('ascReplyUpdates', () => {
       checkedAt,
     );
 
-    expect(update.data).toEqual({ replyCheckedAt: checkedAt });
+    expect(update.data).toEqual({
+      replyCheckedAt: checkedAt,
+      storeReviewId: 'asc-1',
+    });
     expect(update.data).not.toHaveProperty('repliedAt');
     expect(update.data).not.toHaveProperty('replyText');
   });
@@ -116,7 +130,7 @@ describe('ascReplyUpdates', () => {
     ).toEqual([]);
   });
 
-  it('skips a candidate that two stored reviews claim', () => {
+  it('still skips a candidate that two unlinked reviews claim', () => {
     const twin = (id: string) =>
       stored({
         id,
@@ -137,6 +151,64 @@ describe('ascReplyUpdates', () => {
     expect(
       ascReplyUpdates([twin('review-a'), twin('review-b')], [loved], checkedAt),
     ).toEqual([]);
+  });
+
+  it('matches a linked review by id even when its text changed', () => {
+    const edited = stored({ storeReviewId: 'asc-1', text: 'edited' });
+    const old = candidate({ id: 'asc-1', body: 'old' });
+
+    expect(ascReplyUpdates([edited], [old], checkedAt)).toEqual([
+      {
+        id: 'review-1',
+        data: {
+          replyCheckedAt: checkedAt,
+          repliedAt: new Date('2026-09-06T17:00:00Z'),
+          replyText: STORE_REPLY,
+        },
+      },
+    ]);
+  });
+
+  it('links an unlinked review it matches by content', () => {
+    const [update] = ascReplyUpdates(
+      [stored()],
+      [candidate({ id: 'asc-2' })],
+      checkedAt,
+    );
+
+    expect(update.data.storeReviewId).toBe('asc-2');
+    expect(linksReview(update.data)).toBe(true);
+  });
+
+  it('does not hand a linked candidate to an unlinked twin', () => {
+    const linked = stored({ id: 'review-a', storeReviewId: 'asc-1' });
+    const twin = stored({ id: 'review-b' });
+
+    const updates = ascReplyUpdates(
+      [linked, twin],
+      [candidate({ id: 'asc-1' })],
+      checkedAt,
+    );
+
+    expect(updates.map((update) => update.id)).toEqual(['review-a']);
+    expect(updates[0].data).not.toHaveProperty('storeReviewId');
+  });
+
+  it('leaves a linked review alone when its candidate is not in the read', () => {
+    const linked = stored({ storeReviewId: 'asc-old' });
+
+    expect(
+      ascReplyUpdates([linked], [candidate({ id: 'asc-new' })], checkedAt),
+    ).toEqual([]);
+  });
+});
+
+describe('linksReview', () => {
+  it('is true only when the update carries a review id', () => {
+    expect(linksReview({ replyCheckedAt: checkedAt })).toBe(false);
+    expect(
+      linksReview({ replyCheckedAt: checkedAt, storeReviewId: 'asc-1' }),
+    ).toBe(true);
   });
 });
 
@@ -245,6 +317,22 @@ describe('replyWrites', () => {
       {
         where: { id: { in: ['a'] }, appId: 'app-1', repliedAt: null },
         data: { replyCheckedAt: checkedAt },
+      },
+    ]);
+  });
+
+  it('guards a link on the review still having none', () => {
+    const data = { replyCheckedAt: checkedAt, storeReviewId: 'asc-1' };
+
+    expect(replyWrites('app-1', [{ id: 'd', data }], readReply)).toEqual([
+      {
+        where: {
+          id: 'd',
+          appId: 'app-1',
+          repliedAt: null,
+          storeReviewId: null,
+        },
+        data,
       },
     ]);
   });

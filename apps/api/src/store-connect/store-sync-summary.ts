@@ -13,6 +13,9 @@ export interface SyncSummary {
   fieldsChanged: number;
   nominations: number;
   promoText: number;
+  replyApps: number;
+  repliesChanged: number;
+  repliesLinked: number;
 }
 
 export const emptySummary = (): SyncSummary => ({
@@ -28,6 +31,9 @@ export const emptySummary = (): SyncSummary => ({
   fieldsChanged: 0,
   nominations: 0,
   promoText: 0,
+  replyApps: 0,
+  repliesChanged: 0,
+  repliesLinked: 0,
 });
 
 export const retriesFailures = (
