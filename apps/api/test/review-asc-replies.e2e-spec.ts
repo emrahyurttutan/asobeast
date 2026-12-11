@@ -10,6 +10,7 @@ import { ownerAgent } from './helpers/session';
 import {
   answer,
   CONNECTION_REQUEST,
+  pauseStoreReports,
   refusal,
   startStoreConnectApp,
   type StoreConnectHarness,
@@ -146,6 +147,7 @@ describe('App Store replies read from App Store Connect (e2e)', () => {
       'TRUNCATE TABLE "App", "Keyword" RESTART IDENTITY CASCADE',
     );
     await obliterateQueues(harness.app);
+    await pauseStoreReports(harness.app);
     await clearRateLimitCounters(harness.app);
     const app = await harness.prisma.app.create({
       data: {
