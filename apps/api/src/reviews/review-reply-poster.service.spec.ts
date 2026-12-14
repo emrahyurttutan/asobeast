@@ -134,11 +134,13 @@ function harness(options: Options = {}) {
   return { poster, prisma, asc, play, connections, locator, writes, tx };
 }
 
+const USER = { userId: 'user-1', tokenId: null };
+
 describe('ReviewReplyPoster', () => {
   it('refuses a review without kept text before opening a connection', async () => {
     const { poster, connections } = harness({ text: null });
 
-    const refusal = poster.post('app-1', 'rev-1', 'user-1');
+    const refusal = poster.post('app-1', 'rev-1', USER);
     await expect(refusal).rejects.toBeInstanceOf(BadRequestException);
     await expect(refusal).rejects.toThrow(NO_KEPT_REPLY);
     expect(connections.openAppStoreReviews).not.toHaveBeenCalled();
@@ -150,7 +152,7 @@ describe('ReviewReplyPoster', () => {
       text: 'a'.repeat(351),
     });
 
-    await expect(poster.post('app-1', 'rev-1', 'user-1')).rejects.toThrow(
+    await expect(poster.post('app-1', 'rev-1', USER)).rejects.toThrow(
       'at most 350 characters',
     );
     expect(connections.openPlayPublisher).not.toHaveBeenCalled();
@@ -159,7 +161,7 @@ describe('ReviewReplyPoster', () => {
   it('refuses the review of a competitor', async () => {
     const { poster, connections } = harness({ competitor: true });
 
-    await expect(poster.post('app-1', 'rev-1', 'user-1')).rejects.toThrow(
+    await expect(poster.post('app-1', 'rev-1', USER)).rejects.toThrow(
       OWN_APPS_ONLY,
     );
     expect(connections.openAppStoreReviews).not.toHaveBeenCalled();
@@ -168,11 +170,11 @@ describe('ReviewReplyPoster', () => {
   it('answers 404 for an unknown app or review', async () => {
     const { poster, prisma } = harness();
     prisma.review.findFirst.mockResolvedValueOnce(null);
-    await expect(poster.post('app-1', 'gone', 'user-1')).rejects.toBeInstanceOf(
+    await expect(poster.post('app-1', 'gone', USER)).rejects.toBeInstanceOf(
       NotFoundException,
     );
     prisma.app.findFirst.mockResolvedValueOnce(null);
-    await expect(poster.post('gone', 'rev-1', 'user-1')).rejects.toBeInstanceOf(
+    await expect(poster.post('gone', 'rev-1', USER)).rejects.toBeInstanceOf(
       NotFoundException,
     );
   });
@@ -187,7 +189,7 @@ describe('ReviewReplyPoster', () => {
   ])('answers 409 %s', async (_, connection, message) => {
     const { poster, asc } = harness({ connection });
 
-    const refusal = poster.post('app-1', 'rev-1', 'user-1');
+    const refusal = poster.post('app-1', 'rev-1', USER);
     await expect(refusal).rejects.toBeInstanceOf(ConflictException);
     await expect(refusal).rejects.toThrow(message);
     expect(asc.respond).not.toHaveBeenCalled();
@@ -196,7 +198,7 @@ describe('ReviewReplyPoster', () => {
   it('locates an app store review, responds with the kept text and records the post', async () => {
     const { poster, asc, locator, writes, connections } = harness();
 
-    await expect(poster.post('app-1', 'rev-1', 'user-1')).resolves.toEqual({
+    await expect(poster.post('app-1', 'rev-1', USER)).resolves.toEqual({
       review: { id: 'rev-1' },
     });
 
@@ -229,10 +231,22 @@ describe('ReviewReplyPoster', () => {
     );
   });
 
+  it('records the token a reply was posted with', async () => {
+    const { poster, writes } = harness();
+
+    await poster.post('app-1', 'rev-1', { userId: 'user-1', tokenId: 'tok-1' });
+
+    expect(writes.reply).toMatchObject({
+      postedByUserId: 'user-1',
+      postedByTokenId: 'tok-1',
+    });
+    expect(writes.created).toMatchObject({ postedByTokenId: 'tok-1' });
+  });
+
   it('keeps the post on a reply discarded while it was being posted', async () => {
     const { poster, writes } = harness();
 
-    await poster.post('app-1', 'rev-1', 'user-1');
+    await poster.post('app-1', 'rev-1', USER);
 
     expect(writes.created).toMatchObject({
       reviewId: 'rev-1',
@@ -253,7 +267,7 @@ describe('ReviewReplyPoster', () => {
       .mockResolvedValueOnce('asc-fresh');
     asc.respond.mockRejectedValueOnce(new AscError('gone', 404, 'NOT_FOUND'));
 
-    await poster.post('app-1', 'rev-1', 'user-1');
+    await poster.post('app-1', 'rev-1', USER);
 
     const [, , relocated] = locator.locate.mock.lastCall as [
       unknown,
@@ -278,7 +292,7 @@ describe('ReviewReplyPoster', () => {
       .mockResolvedValueOnce('asc-fresh');
     asc.respond.mockRejectedValueOnce(new AscError('gone', 404, 'NOT_FOUND'));
 
-    await poster.post('app-1', 'rev-1', 'user-1');
+    await poster.post('app-1', 'rev-1', USER);
 
     expect(locator.locate).toHaveBeenCalledTimes(2);
     const [, , relocated] = locator.locate.mock.lastCall as [
@@ -304,7 +318,7 @@ describe('ReviewReplyPoster', () => {
       .mockResolvedValueOnce('asc-fresh');
     asc.respond.mockRejectedValueOnce(new AscError('gone', 404, 'NOT_FOUND'));
 
-    await poster.post('app-1', 'rev-1', 'user-1');
+    await poster.post('app-1', 'rev-1', USER);
 
     expect(locator.locate).toHaveBeenCalledTimes(2);
   });
@@ -313,9 +327,9 @@ describe('ReviewReplyPoster', () => {
     const { poster, asc, locator } = harness();
     asc.respond.mockRejectedValueOnce(new AscError('gone', 404, 'NOT_FOUND'));
 
-    await expect(
-      poster.post('app-1', 'rev-1', 'user-1'),
-    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(poster.post('app-1', 'rev-1', USER)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     expect(locator.locate).toHaveBeenCalledTimes(1);
   });
 
@@ -323,7 +337,7 @@ describe('ReviewReplyPoster', () => {
     const { poster, connections } = harness();
     connections.markReplyAccess.mockRejectedValueOnce(new Error('db down'));
 
-    await expect(poster.post('app-1', 'rev-1', 'user-1')).resolves.toEqual({
+    await expect(poster.post('app-1', 'rev-1', USER)).resolves.toEqual({
       review: { id: 'rev-1' },
     });
   });
@@ -336,7 +350,7 @@ describe('ReviewReplyPoster', () => {
       lastModifiedDate: '',
     });
 
-    await poster.post('app-1', 'rev-1', 'user-1');
+    await poster.post('app-1', 'rev-1', USER);
 
     expect(writes.reply).toMatchObject({ postState: 'published' });
   });
@@ -344,7 +358,7 @@ describe('ReviewReplyPoster', () => {
   it('replies to a google play review by its store id and records the post as published', async () => {
     const { poster, play, writes, locator } = harness({ store: 'GOOGLE_PLAY' });
 
-    await poster.post('app-1', 'rev-1', 'user-1');
+    await poster.post('app-1', 'rev-1', USER);
 
     expect(play.reply).toHaveBeenCalledWith(
       'com.focus',
@@ -374,7 +388,7 @@ describe('ReviewReplyPoster', () => {
       asc.respond.mockRejectedValueOnce(error);
       play.reply.mockRejectedValueOnce(error);
 
-      const refusal = poster.post('app-1', 'rev-1', 'user-1');
+      const refusal = poster.post('app-1', 'rev-1', USER);
       await expect(refusal).rejects.toBeInstanceOf(ForbiddenException);
       await expect(refusal).rejects.toThrow(REPLY_ROLE_NEEDED[store]);
       expect(connections.markReplyAccess).toHaveBeenCalledWith(
@@ -392,15 +406,26 @@ describe('ReviewReplyPoster', () => {
       new AscRejectedKeyError('revoked', 401, 'NOT_AUTHORIZED'),
     );
 
-    await expect(
-      poster.post('app-1', 'rev-1', 'user-1'),
-    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(poster.post('app-1', 'rev-1', USER)).rejects.toBeInstanceOf(
+      UnprocessableEntityException,
+    );
     expect(connections.markRejected).toHaveBeenCalledWith(
       'APP_STORE',
       expect.stringContaining('refused this key'),
     );
     expect(connections.markReplyAccess).not.toHaveBeenCalled();
     expect(tx.reviewReply.upsert).not.toHaveBeenCalled();
+  });
+
+  it('clears the token when a reply is withdrawn', async () => {
+    const { poster, writes } = harness({
+      postedAt: EDITED,
+      storeResponseId: 'response-1',
+    });
+
+    await poster.withdraw('app-1', 'rev-1');
+
+    expect(writes.reply).toMatchObject({ postedByTokenId: null });
   });
 
   it('withdraws an app store response and clears both halves', async () => {
@@ -418,6 +443,7 @@ describe('ReviewReplyPoster', () => {
       postState: null,
       storeResponseId: null,
       postedByUserId: null,
+      postedByTokenId: null,
       repliedAt: null,
     });
     expect(writes.review).toEqual({ repliedAt: null, replyText: null });

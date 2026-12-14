@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import type { ApiTokenGrant } from '@asobeast/shared';
 import type { AuthenticatedRequest } from '../auth.types';
+import {
+  GRANT_NEEDED,
+  SESSION_OR_GRANT_KEY,
+} from '../decorators/session-or-grant.decorator';
 import { SESSION_ONLY_KEY } from '../decorators/session-only.decorator';
 import { readsOnly } from '../read-access';
 
@@ -20,6 +25,13 @@ export class TokenScopeGuard implements CanActivate {
     const req = context
       .switchToHttp()
       .getRequest<Request & AuthenticatedRequest>();
+    const grant = this.grantOf(context);
+    if (grant && req.credential === 'token') {
+      const granted =
+        req.tokenScope === 'write' && req.tokenGrants?.includes(grant);
+      if (!granted) throw new ForbiddenException(GRANT_NEEDED[grant]);
+      return true;
+    }
     if (req.credential === 'token' && this.sessionOnly(context)) {
       throw new ForbiddenException(
         'This needs a signed in session. A personal API token cannot do it.',
@@ -30,6 +42,13 @@ export class TokenScopeGuard implements CanActivate {
 
     throw new ForbiddenException(
       'This token is read-only. Mint a token with the write scope to change anything.',
+    );
+  }
+
+  private grantOf(context: ExecutionContext): ApiTokenGrant | undefined {
+    return this.reflector.getAllAndOverride<ApiTokenGrant | undefined>(
+      SESSION_OR_GRANT_KEY,
+      [context.getHandler(), context.getClass()],
     );
   }
 

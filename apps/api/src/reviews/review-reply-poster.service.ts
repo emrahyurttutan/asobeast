@@ -57,12 +57,18 @@ interface Posted {
   storeResponseId: string | null;
 }
 
+export interface ReplyPoster {
+  userId: string;
+  tokenId: string | null;
+}
+
 const UNPOSTED = {
   postedAt: null,
   postedText: null,
   postState: null,
   storeResponseId: null,
   postedByUserId: null,
+  postedByTokenId: null,
   repliedAt: null,
 };
 
@@ -86,7 +92,7 @@ export class ReviewReplyPoster {
   async post(
     appId: string,
     reviewId: string,
-    userId: string,
+    by: ReplyPoster,
   ): Promise<ReviewReplyPostResult> {
     const workspaceId = this.workspace.require('a review reply post');
     const { app, review } = await this.target(appId, reviewId);
@@ -104,7 +110,8 @@ export class ReviewReplyPoster {
       postState: posted.state,
       storeReviewId: posted.storeReviewId,
       storeResponseId: posted.storeResponseId,
-      postedByUserId: userId,
+      postedByUserId: by.userId,
+      postedByTokenId: by.tokenId,
       repliedAt: posted.postedAt,
     };
     await this.prisma.withTransaction(async (tx) => {

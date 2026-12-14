@@ -15,6 +15,8 @@ import {
   REPLY_ROLE_NEEDED,
 } from '../src/reviews/review-reply-post-errors';
 import { PLAY_NO_WITHDRAW } from '../src/reviews/review-reply-poster.service';
+import { sha256 } from '../src/auth/password-hash';
+import { GRANT_NEEDED } from '../src/auth/decorators/session-or-grant.decorator';
 import { seedApiToken } from './helpers/api-tokens';
 import { ownerAgent } from './helpers/session';
 import {
@@ -420,7 +422,7 @@ describe('Posting review replies (e2e)', () => {
     expect((refused.body as ApiErrorEnvelope).message).toBe(PLAY_NO_WITHDRAW);
   });
 
-  it('lets a member post and withdraw, and refuses a write token', async () => {
+  it('lets a member post and withdraw', async () => {
     await connectBoth();
     scriptApple();
     const member = request.agent(harness.app.getHttpServer());
@@ -431,7 +433,11 @@ describe('Posting review replies (e2e)', () => {
       (posted.body as ReviewReplyPostResult).review.reply?.post?.postedBy,
     ).toBe(MEMBER.email);
     await member.delete(postPath(appStore)).expect(200);
+  });
 
+  it('refuses a write token without the reviews:post grant', async () => {
+    await connectBoth();
+    scriptApple();
     const token = await seedApiToken(harness.prisma, {
       seed: 'replyposter',
       email: 'owner@example.com',
@@ -440,13 +446,80 @@ describe('Posting review replies (e2e)', () => {
       scope: 'write',
     });
     harness.asc.requests.length = 0;
-    for (const method of ['post', 'delete'] as const) {
+
+    const refused = await request(harness.app.getHttpServer())
+      .post(postPath(appStore))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+    expect((refused.body as ApiErrorEnvelope).message).toBe(
+      GRANT_NEEDED['reviews:post'],
+    );
+    await request(harness.app.getHttpServer())
+      .delete(postPath(appStore))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+    expect(harness.asc.requests).toEqual([]);
+  });
+
+  describe('with a write token that holds the reviews:post grant', () => {
+    const grantedToken = () =>
+      seedApiToken(harness.prisma, {
+        seed: 'replygranted',
+        email: 'owner@example.com',
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        role: 'owner',
+        scope: 'write',
+        grants: ['reviews:post'],
+      });
+
+    it('lets a granted write token post and records the token', async () => {
+      await connectBoth();
+      scriptApple();
+      const token = await grantedToken();
+
       await request(harness.app.getHttpServer())
-        [method](postPath(appStore))
+        .post(postPath(appStore))
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      const stored = await harness.prisma.reviewReply.findFirstOrThrow({
+        where: { reviewId: appStore.reviewId },
+      });
+      const row = await harness.prisma.apiToken.findFirstOrThrow({
+        where: { tokenHash: sha256(token) },
+      });
+      expect(stored.postedByTokenId).toBe(row.id);
+      expect(stored.postedByUserId).toBe(row.userId);
+      await request(harness.app.getHttpServer())
+        .delete(postPath(appStore))
         .set('Authorization', `Bearer ${token}`)
         .expect(403);
-    }
-    expect(harness.asc.requests).toEqual([]);
+    });
+
+    it('keeps the post when its token is revoked', async () => {
+      await connectBoth();
+      scriptApple();
+      const token = await grantedToken();
+      await request(harness.app.getHttpServer())
+        .post(postPath(appStore))
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      await harness.prisma.apiToken.delete({
+        where: { tokenHash: sha256(token) },
+      });
+
+      const stored = await harness.prisma.reviewReply.findFirstOrThrow({
+        where: { reviewId: appStore.reviewId },
+      });
+      expect(stored.postedByTokenId).toBeNull();
+      expect(stored.postedAt).not.toBeNull();
+      expect(stored.postedByUserId).not.toBeNull();
+      const review = await harness.prisma.review.findFirstOrThrow({
+        where: { id: appStore.reviewId },
+      });
+      expect(review.repliedAt).not.toBeNull();
+    });
   });
 
   it('answers 404 for a review of another workspace before any store request', async () => {

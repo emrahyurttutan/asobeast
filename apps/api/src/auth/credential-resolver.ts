@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { Request } from 'express';
-import { SESSION_COOKIE, type ApiTokenScope } from '@asobeast/shared';
+import {
+  SESSION_COOKIE,
+  type ApiTokenGrant,
+  type ApiTokenScope,
+} from '@asobeast/shared';
 import { AuthService } from './auth.service';
 import type { AccountUser, AuthCredential } from './auth.types';
 import { apiToken } from './bearer-token';
@@ -11,6 +15,8 @@ export interface ResolvedCredential {
   user: AccountUser;
   credential: AuthCredential;
   tokenScope?: ApiTokenScope;
+  tokenId?: string;
+  tokenGrants?: ApiTokenGrant[];
   sessionId?: string;
 }
 
@@ -31,7 +37,13 @@ export class CredentialResolver {
 
     const token = await this.auth.resolveToken(req.headers.authorization);
     if (token) {
-      return { user: token.user, credential: 'token', tokenScope: token.scope };
+      return {
+        user: token.user,
+        credential: 'token',
+        tokenScope: token.scope,
+        tokenId: token.id,
+        tokenGrants: token.grants,
+      };
     }
 
     const lookedUp = Boolean(claims || apiToken(req.headers.authorization));

@@ -301,7 +301,12 @@ export class AuthService {
           data: { lastUsedAt: now, usageCount: { increment: 1 } },
         })
         .catch(() => undefined);
-      return { user: record.user, scope: scopeOf(record) };
+      return {
+        id: record.id,
+        user: record.user,
+        scope: scopeOf(record),
+        grants: grantsOf(record),
+      };
     });
   }
 
