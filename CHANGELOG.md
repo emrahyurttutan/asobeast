@@ -3,6 +3,13 @@
 All notable changes to asobeast are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.4.0](https://github.com/emrahyurttutan/asobeast/compare/v2.3.0...v2.4.0) (2026-12-14)
+
+
+### Features
+
+* **api:** read app store replies in the daily store connect sync ([#14](https://github.com/emrahyurttutan/asobeast/issues/14)) ([a14d044](https://github.com/emrahyurttutan/asobeast/commit/a14d0448dbaf223e237fa65fafad7adcb954f645))
+
 ## [2.3.0](https://github.com/emrahyurttutan/asobeast/compare/v2.2.0...v2.3.0) (2026-12-07)
 
 
