@@ -10,10 +10,12 @@ import { JwtService } from '@nestjs/jwt';
 import type { CookieOptions } from 'express';
 import * as argon2 from 'argon2';
 import {
+  API_TOKEN_GRANTS,
   API_TOKEN_PREFIX,
   API_TOKEN_SCOPES,
   DEFAULT_API_TOKEN_SCOPE,
   type ApiTokenCreated,
+  type ApiTokenGrant,
   type ApiTokenItem,
   type ApiTokenScope,
   type AuthStatus,
@@ -404,6 +406,12 @@ function scopeOf(row: ApiToken): ApiTokenScope {
     : DEFAULT_API_TOKEN_SCOPE;
 }
 
+export function grantsOf(row: { grants: string[] }): ApiTokenGrant[] {
+  return row.grants.filter((grant): grant is ApiTokenGrant =>
+    API_TOKEN_GRANTS.includes(grant as ApiTokenGrant),
+  );
+}
+
 function hasExpired(row: ApiToken, now: Date): boolean {
   return row.expiresAt !== null && row.expiresAt <= now;
 }
@@ -418,6 +426,7 @@ function toApiTokenItem(row: ApiToken, now: Date): ApiTokenItem {
     name: row.name,
     prefix: row.prefix,
     scope: scopeOf(row),
+    grants: grantsOf(row),
     expiresAt: row.expiresAt?.toISOString() ?? null,
     expired: hasExpired(row, now),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
