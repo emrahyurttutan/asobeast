@@ -45,6 +45,20 @@ export interface PlayReply {
   lastEdited: Date;
 }
 
+export interface PlayDeveloperReply {
+  text: string;
+  lastModified: Date;
+}
+
+interface ReviewAnswer {
+  comments?: {
+    developerComment?: {
+      text?: string;
+      lastModified?: { seconds?: string | number };
+    };
+  }[];
+}
+
 interface ReplyAnswer {
   result?: {
     replyText?: string;
@@ -162,6 +176,38 @@ export class PlayPublisherApi {
     return {
       replyText: result?.replyText ?? text,
       lastEdited: editedAt(result?.lastEdited?.seconds),
+    };
+  }
+
+  /**
+   * Reads one review live. Google keeps a review for a week, so a 404 answers
+   * null: the review is no longer there to read.
+   */
+  async review(
+    packageName: string,
+    reviewId: string,
+  ): Promise<{ reply: PlayDeveloperReply | null } | null> {
+    const response = await this.transport({
+      method: 'GET',
+      url: `${this.origins.publisher}/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/reviews/${encodeURIComponent(reviewId)}`,
+      bearer: await this.tokens.get(),
+    });
+    if (!isSuccess(response)) {
+      const error = replyErrorOf(response);
+      if (error instanceof PlayReviewMissingError) return null;
+      throw error;
+    }
+    const developer = (response.body as ReviewAnswer | null)?.comments?.find(
+      (comment) => comment.developerComment,
+    )?.developerComment;
+    if (!developer || typeof developer.text !== 'string') {
+      return { reply: null };
+    }
+    return {
+      reply: {
+        text: developer.text,
+        lastModified: editedAt(developer.lastModified?.seconds),
+      },
     };
   }
 }

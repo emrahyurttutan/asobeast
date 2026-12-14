@@ -169,7 +169,34 @@ describe('Posting review replies (e2e)', () => {
     harness.asc.on('DELETE', /customerReviewResponses/, answer(null, 204));
   };
 
+  const PLAY_REVIEW =
+    /androidpublisher\/v3\/applications\/[^/]+\/reviews\/[^/:]+$/;
+
+  const playShows = (reply: string | null) =>
+    gcsAnswer({
+      reviewId: '4f2c1b9e-6d1a-4b7e-9f3a-2c8d5e7a1b00',
+      comments: [
+        { userComment: { text: 'Every time I open it the app closes.' } },
+        ...(reply
+          ? [
+              {
+                developerComment: {
+                  text: reply,
+                  lastModified: { seconds: '1792670400' },
+                },
+              },
+            ]
+          : []),
+      ],
+    });
+
+  const playPosts = () =>
+    harness.gcs.requests.filter(
+      (call) => call.method === 'POST' && /:reply$/.test(call.url),
+    );
+
   const scriptGoogle = () => {
+    harness.gcs.on('GET', PLAY_REVIEW, playShows(null));
     harness.gcs.on(
       'POST',
       /androidpublisher/,
@@ -309,9 +336,7 @@ describe('Posting review replies (e2e)', () => {
     const { review } = posted.body as ReviewReplyPostResult;
     expect(review.reply?.post?.state).toBe('published');
     expect(review.repliedAt).toBe('2026-10-21T12:00:00.000Z');
-    const [reply] = harness.gcs.requests.filter((call) =>
-      /androidpublisher/.test(call.url),
-    );
+    const [reply] = playPosts();
     expect(reply.url).toContain(
       '/applications/com.focus/reviews/4f2c1b9e-6d1a-4b7e-9f3a-2c8d5e7a1b00:reply',
     );
@@ -481,6 +506,91 @@ describe('Posting review replies (e2e)', () => {
       where: { id: appStore.reviewId },
     });
     expect(review.repliedAt).toBeNull();
+  });
+
+  it('refuses to post over a play reply someone else gave', async () => {
+    await connectBoth();
+    scriptGoogle();
+    harness.gcs.on('GET', PLAY_REVIEW, playShows('Written in Play Console.'));
+
+    const refused = await owner.post(postPath(play)).expect(409);
+
+    expect((refused.body as ApiErrorEnvelope).message).toBe(
+      STORE_ALREADY_REPLIED.GOOGLE_PLAY,
+    );
+    expect(playPosts()).toHaveLength(0);
+    const replied = await listOf(play.appId, '?replyState=replied');
+    expect(replied.reviews.map((each) => each.id)).toEqual([play.reviewId]);
+    expect(replied.reviews[0].replyText).toBe('Written in Play Console.');
+  });
+
+  it('re-posts over its own play reply', async () => {
+    await connectBoth();
+    scriptGoogle();
+    await owner.post(postPath(play)).expect(200);
+    harness.gcs.on('GET', PLAY_REVIEW, playShows(REPLY));
+    harness.gcs.requests.length = 0;
+
+    await owner.post(postPath(play)).expect(200);
+
+    expect(playPosts()).toHaveLength(1);
+  });
+
+  it('falls back to the synced reply state for an older review', async () => {
+    await connectBoth();
+    scriptGoogle();
+    harness.gcs.on(
+      'GET',
+      PLAY_REVIEW,
+      gcsAnswer({ error: { code: 404, message: 'Review not found.' } }, 404),
+    );
+    await harness.prisma.reviewReply.update({
+      where: { reviewId: play.reviewId },
+      data: { postedText: 'Our earlier words.' },
+    });
+    await harness.prisma.review.update({
+      where: { id: play.reviewId },
+      data: {
+        repliedAt: new Date('2026-09-06T10:00:00Z'),
+        replyText: 'Written in Play Console.',
+      },
+    });
+
+    const refused = await owner.post(postPath(play)).expect(409);
+
+    expect((refused.body as ApiErrorEnvelope).message).toBe(
+      STORE_ALREADY_REPLIED.GOOGLE_PLAY,
+    );
+    expect(playPosts()).toHaveLength(0);
+
+    await harness.prisma.review.update({
+      where: { id: play.reviewId },
+      data: { repliedAt: null, replyText: null },
+    });
+
+    await owner.post(postPath(play)).expect(200);
+
+    expect(playPosts()).toHaveLength(1);
+  });
+
+  it('sends nothing when the play read is refused', async () => {
+    await connectBoth();
+    scriptGoogle();
+    harness.gcs.on(
+      'GET',
+      PLAY_REVIEW,
+      gcsAnswer(
+        { error: { code: 403, message: 'The caller has no role.' } },
+        403,
+      ),
+    );
+
+    await owner.post(postPath(play)).expect(403);
+
+    expect(playPosts()).toHaveLength(0);
+    await expect(replyAccess(Store.GOOGLE_PLAY)).resolves.toMatchObject({
+      replyAccess: 'forbidden',
+    });
   });
 
   it('answers 404 when no app store connect review matches', async () => {

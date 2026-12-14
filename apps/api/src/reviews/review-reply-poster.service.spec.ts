@@ -19,7 +19,10 @@ import { PlayForbiddenError } from '../store-connect/play/play-publisher-api';
 import type { PlayPublisherApi } from '../store-connect/play/play-publisher-api';
 import type { StoreConnectionService } from '../store-connect/store-connection.service';
 import type { AscReviewLocator } from './asc-review-locator.service';
-import { REPLY_ROLE_NEEDED } from './review-reply-post-errors';
+import {
+  REPLY_ROLE_NEEDED,
+  STORE_ALREADY_REPLIED,
+} from './review-reply-post-errors';
 import {
   NO_KEPT_REPLY,
   NOTHING_POSTED,
@@ -35,6 +38,9 @@ interface Options {
   store?: Store;
   text?: string | null;
   postedAt?: Date | null;
+  postedText?: string | null;
+  repliedAt?: Date | null;
+  replyText?: string | null;
   storeResponseId?: string | null;
   storeReviewId?: string | null;
   reviewStoreReviewId?: string | null;
@@ -85,6 +91,8 @@ function harness(options: Options = {}) {
         text: 'It crashes',
         reviewedAt: EDITED,
         storeReviewId: options.reviewStoreReviewId ?? null,
+        repliedAt: options.repliedAt ?? null,
+        replyText: options.replyText ?? null,
         reply:
           options.text === null
             ? null
@@ -93,6 +101,7 @@ function harness(options: Options = {}) {
                 storeReviewId: options.storeReviewId ?? null,
                 storeResponseId: options.storeResponseId ?? null,
                 postedAt: options.postedAt ?? null,
+                postedText: options.postedText ?? null,
               },
       }),
     },
@@ -112,6 +121,7 @@ function harness(options: Options = {}) {
     deleteResponse: jest.fn().mockResolvedValue(undefined),
   };
   const play = {
+    review: jest.fn().mockResolvedValue({ reply: null }),
     reply: jest.fn().mockResolvedValue({ replyText: 'x', lastEdited: EDITED }),
   };
   const opened = <A>(api: A) =>
@@ -499,6 +509,134 @@ describe('ReviewReplyPoster', () => {
     expect(writes.review).toEqual({
       repliedAt: EDITED,
       replyText: 'Thanks, fixed in 3.5',
+    });
+  });
+
+  describe('on google play', () => {
+    const THEIRS = {
+      text: 'Written in Play Console',
+      lastModified: new Date('2026-10-02T10:00:00.000Z'),
+    };
+
+    it('reads the review live before it replies', async () => {
+      const { poster, play } = harness({ store: 'GOOGLE_PLAY' });
+
+      await poster.post('app-1', 'rev-1', USER);
+
+      expect(play.review).toHaveBeenCalledWith('com.focus', 'store-review-1');
+      expect(play.review.mock.invocationCallOrder[0]).toBeLessThan(
+        play.reply.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('refuses with 409 and keeps the reply the store shows when it is not ours', async () => {
+      const { poster, play, prisma, tx, connections } = harness({
+        store: 'GOOGLE_PLAY',
+        postedText: 'Our words',
+      });
+      play.review.mockResolvedValue({ reply: THEIRS });
+
+      const refusal = poster.post('app-1', 'rev-1', USER);
+
+      await expect(refusal).rejects.toBeInstanceOf(ConflictException);
+      await expect(refusal).rejects.toThrow(STORE_ALREADY_REPLIED.GOOGLE_PLAY);
+      expect(play.reply).not.toHaveBeenCalled();
+      expect(prisma.review.updateMany).toHaveBeenCalledWith({
+        where: { id: 'rev-1', appId: 'app-1' },
+        data: { repliedAt: THEIRS.lastModified, replyText: THEIRS.text },
+      });
+      expect(tx.reviewReply.upsert).not.toHaveBeenCalled();
+      expect(connections.markReplyAccess).not.toHaveBeenCalled();
+      expect(connections.markRejected).not.toHaveBeenCalled();
+    });
+
+    it('posts over the reply it posted itself', async () => {
+      const { poster, play } = harness({
+        store: 'GOOGLE_PLAY',
+        postedText: 'Thanks, fixed in 3.4',
+      });
+      play.review.mockResolvedValue({
+        reply: { ...THEIRS, text: ' Thanks, fixed in 3.4 ' },
+      });
+
+      await poster.post('app-1', 'rev-1', USER);
+
+      expect(play.reply).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing when the live read fails', async () => {
+      const { poster, play, tx } = harness({ store: 'GOOGLE_PLAY' });
+      play.review.mockRejectedValue(new PlayForbiddenError('no', 403));
+
+      await expect(poster.post('app-1', 'rev-1', USER)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+
+      expect(play.reply).not.toHaveBeenCalled();
+      expect(tx.reviewReply.upsert).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the synced reply when the review is no longer in the store read', async () => {
+      const { poster, play, prisma } = harness({
+        store: 'GOOGLE_PLAY',
+        postedText: 'Our words',
+        repliedAt: THEIRS.lastModified,
+        replyText: THEIRS.text,
+      });
+      play.review.mockResolvedValue(null);
+
+      await expect(poster.post('app-1', 'rev-1', USER)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+
+      expect(play.reply).not.toHaveBeenCalled();
+      expect(prisma.review.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('posts when the review is gone from the store read and was never replied to', async () => {
+      const { poster, play } = harness({ store: 'GOOGLE_PLAY' });
+      play.review.mockResolvedValue(null);
+
+      await poster.post('app-1', 'rev-1', USER);
+
+      expect(play.reply).toHaveBeenCalledTimes(1);
+    });
+
+    it('posts when the synced reply is the one it posted', async () => {
+      const { poster, play } = harness({
+        store: 'GOOGLE_PLAY',
+        postedText: 'Our words',
+        repliedAt: THEIRS.lastModified,
+        replyText: 'Our words',
+      });
+      play.review.mockResolvedValue(null);
+
+      await poster.post('app-1', 'rev-1', USER);
+
+      expect(play.reply).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps reply text out of the log when keeping the foreign reply fails', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const { poster, play, prisma } = harness({ store: 'GOOGLE_PLAY' });
+        play.review.mockResolvedValue({ reply: THEIRS });
+        prisma.review.updateMany.mockRejectedValue(
+          new Error('Invalid invocation: replyText: "Written in Play"'),
+        );
+
+        await expect(
+          poster.post('app-1', 'rev-1', USER),
+        ).rejects.toBeInstanceOf(ConflictException);
+
+        expect(warn).toHaveBeenCalled();
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('Written in');
+        expect(play.reply).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
     });
   });
 
