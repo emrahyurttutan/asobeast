@@ -35,7 +35,7 @@ export const LATER_RELEASES: readonly Release[] = [
       {
         kind: "improved",
         title: "App Store replies you wrote elsewhere",
-        text: "With App Store Connect connected, App Store reviews you answered in App Store Connect or with another tool now show as replied, with the reply beside them.",
+        text: "With App Store Connect connected, App Store reviews you answered in App Store Connect or with another tool show as replied, with the reply beside them, after the next daily store sync. AsoBeast reads them from the app's home storefront, so a reply can take up to a day to show.",
       },
       {
         kind: "new",

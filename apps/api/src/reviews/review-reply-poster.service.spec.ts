@@ -36,6 +36,7 @@ interface Options {
   postedAt?: Date | null;
   storeResponseId?: string | null;
   storeReviewId?: string | null;
+  reviewStoreReviewId?: string | null;
   competitor?: boolean;
   connection?: 'active' | 'rejected' | null;
 }
@@ -80,6 +81,7 @@ function harness(options: Options = {}) {
         title: 'Crashes',
         text: 'It crashes',
         reviewedAt: EDITED,
+        storeReviewId: options.reviewStoreReviewId ?? null,
         reply:
           options.text === null
             ? null
@@ -264,6 +266,47 @@ describe('ReviewReplyPoster', () => {
       'Thanks, fixed in 3.5',
     );
     expect(writes.reply).toMatchObject({ storeReviewId: 'asc-fresh' });
+  });
+
+  it('replaces a stale review id after Apple answers 404', async () => {
+    const { poster, asc, locator, writes } = harness({
+      reviewStoreReviewId: 'asc-stale',
+      storeReviewId: 'asc-stale',
+    });
+    locator.locate
+      .mockResolvedValueOnce('asc-stale')
+      .mockResolvedValueOnce('asc-fresh');
+    asc.respond.mockRejectedValueOnce(new AscError('gone', 404, 'NOT_FOUND'));
+
+    await poster.post('app-1', 'rev-1', 'user-1');
+
+    expect(locator.locate).toHaveBeenCalledTimes(2);
+    const [, , relocated] = locator.locate.mock.lastCall as [
+      unknown,
+      unknown,
+      { storeReviewId: string | null; reply: { storeReviewId: string | null } },
+    ];
+    expect(relocated.storeReviewId).toBeNull();
+    expect(relocated.reply.storeReviewId).toBeNull();
+    expect(asc.respond).toHaveBeenLastCalledWith(
+      'asc-fresh',
+      'Thanks, fixed in 3.5',
+    );
+    expect(writes.reply).toMatchObject({ storeReviewId: 'asc-fresh' });
+  });
+
+  it('locates again when only the review remembers an id that is gone', async () => {
+    const { poster, asc, locator } = harness({
+      reviewStoreReviewId: 'asc-stale',
+    });
+    locator.locate
+      .mockResolvedValueOnce('asc-stale')
+      .mockResolvedValueOnce('asc-fresh');
+    asc.respond.mockRejectedValueOnce(new AscError('gone', 404, 'NOT_FOUND'));
+
+    await poster.post('app-1', 'rev-1', 'user-1');
+
+    expect(locator.locate).toHaveBeenCalledTimes(2);
   });
 
   it('does not locate again after a 404 on a review it just located', async () => {

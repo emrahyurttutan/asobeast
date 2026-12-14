@@ -12,6 +12,7 @@ import {
 import { AGREEMENT_MISSING } from './asc-http-errors';
 import type { AscKeywordFieldSync } from './asc-keyword-field-sync.service';
 import type { AscFeaturingSync } from './asc-featuring-sync.service';
+import type { AscReviewReplySync } from './asc-review-reply-sync.service';
 import type {
   OpenedConnection,
   StoreConnectionService,
@@ -76,6 +77,11 @@ function build(status: OpenedConnection['status'] = 'active') {
   const featuring = {
     run: jest.fn().mockResolvedValue({ nominations: 0, promoText: 0 }),
   };
+  const replies = {
+    run: jest
+      .fn()
+      .mockResolvedValue({ replyApps: 0, repliesChanged: 0, repliesLinked: 0 }),
+  };
   const prisma = {
     storeReportRequest: {
       findMany: jest.fn().mockResolvedValue([
@@ -110,6 +116,7 @@ function build(status: OpenedConnection['status'] = 'active') {
     applier as unknown as StoreReportApplier,
     keywordFields as unknown as AscKeywordFieldSync,
     featuring as unknown as AscFeaturingSync,
+    replies as unknown as AscReviewReplySync,
   );
   return {
     service,
@@ -120,6 +127,7 @@ function build(status: OpenedConnection['status'] = 'active') {
     prisma,
     keywordFields,
     featuring,
+    replies,
   };
 }
 
@@ -643,6 +651,73 @@ describe('AscReportSync', () => {
 
     await expect(service.run()).resolves.toMatchObject({ rateLimited: true });
     expect(featuring.run).not.toHaveBeenCalled();
+  });
+
+  it('reports the reply reads beside the featuring reads', async () => {
+    const { service, replies } = build();
+    replies.run.mockResolvedValue({
+      replyApps: 2,
+      repliesChanged: 5,
+      repliesLinked: 3,
+    });
+
+    await expect(service.run()).resolves.toMatchObject({
+      replyApps: 2,
+      repliesChanged: 5,
+      repliesLinked: 3,
+    });
+  });
+
+  it('reads replies even when the download fails', async () => {
+    const { service, applier, replies } = build();
+    applier.apply.mockRejectedValue(new Error('down'));
+
+    await expect(service.run()).rejects.toThrow('down');
+    expect(replies.run).toHaveBeenCalled();
+  });
+
+  it('skips the reply reads when the download is rate limited', async () => {
+    const { service, applier, replies } = build();
+    applier.apply.mockRejectedValue(new AscRateLimitedError('slow', 429, null));
+
+    await expect(service.run()).resolves.toMatchObject({ rateLimited: true });
+    expect(replies.run).not.toHaveBeenCalled();
+  });
+
+  it('stops before the reply reads when a rate limit already ended the run', async () => {
+    const { service, featuring, replies } = build();
+    featuring.run.mockRejectedValue(new AscRateLimitedError('slow down', 429));
+
+    await expect(service.run()).resolves.toMatchObject({ rateLimited: true });
+    expect(replies.run).not.toHaveBeenCalled();
+  });
+
+  it('flags a rate limit of the reply reads instead of failing the run', async () => {
+    const { service, replies } = build();
+    replies.run.mockRejectedValue(new AscRateLimitedError('slow down', 429));
+
+    await expect(service.run()).resolves.toMatchObject({ rateLimited: true });
+  });
+
+  it('marks the connection rejected when the reply read meets a rejected key', async () => {
+    const { service, replies, connections } = build();
+    replies.run.mockRejectedValue(
+      new AscRejectedKeyError('refused', 403, null),
+    );
+
+    await expect(service.run()).rejects.toThrow(UnrecoverableError);
+    expect(connections.markRejected).toHaveBeenCalledWith(
+      'APP_STORE',
+      expect.stringContaining('refused this key'),
+    );
+  });
+
+  it('keeps syncing when the reply reads fail and waits for the next run', async () => {
+    const { service, replies, connections } = build();
+    replies.run.mockRejectedValue(new Error('the reply reads exploded'));
+
+    await expect(service.run()).resolves.toBeTruthy();
+    expect(connections.markSynced).toHaveBeenCalled();
   });
 
   it('never rejects the key over a detailed instance and keeps applying the standard ones', async () => {

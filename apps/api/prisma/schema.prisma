@@ -760,6 +760,7 @@ model Review {
   appId               String
   app                 App          @relation(fields: [appId], references: [id], onDelete: Cascade)
   reviewId            String
+  storeReviewId       String?
   userName            String?
   score               Int
   title               String?
@@ -779,6 +780,7 @@ model Review {
 
   @@unique([id, appId])
   @@unique([appId, reviewId])
+  @@unique([appId, storeReviewId])
   @@index([appId, reviewedAt])
   @@index([appId, score])
 }
