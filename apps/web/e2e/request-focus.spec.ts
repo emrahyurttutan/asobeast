@@ -1071,6 +1071,7 @@ const token = (id: string, name: string): ApiTokenItem => ({
   name,
   prefix: `asob_${id}`,
   scope: "read",
+  grants: [],
   expiresAt: null,
   expired: false,
   lastUsedAt: null,

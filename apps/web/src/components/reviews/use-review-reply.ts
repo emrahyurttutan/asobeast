@@ -16,7 +16,9 @@ import {
   postReviewReply,
   withdrawReviewReply,
 } from "@/lib/api";
+import { refetchAfterPostError } from "./reply-post-refusal";
 import {
+  appKeys,
   invalidateReviewReplyMutation,
   invalidateReviewReplyPost,
   replaceReview,
@@ -67,7 +69,14 @@ export function useReviewReply(appId: string, review: ReviewItem) {
     },
     onSuccess: replace,
     onSettled: onStoreSettled,
-    onError: failWith("Could not post the reply"),
+    onError: (error) => {
+      if (refetchAfterPostError(error)) {
+        void queryClient.invalidateQueries({
+          queryKey: appKeys.reviewsRoot(appId),
+        });
+      }
+      failWith("Could not post the reply")(error);
+    },
   });
   const withdrawing = useMutation({
     mutationFn: () => withdrawReviewReply(appId, review.id),

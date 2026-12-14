@@ -54,6 +54,7 @@ async function routeAuthenticatedIntegrations(page: Page) {
         name: "Claude Desktop",
         prefix: "asob_aaaaaaa",
         scope: "read",
+        grants: [],
         expiresAt: null,
         expired: false,
         lastUsedAt: null,
