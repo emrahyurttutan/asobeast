@@ -40,6 +40,7 @@ export interface ReviewListQuery {
 }
 
 export interface AscStoreReply {
+  id: string;
   body: string;
   lastModifiedDate: string;
   state: AscResponseState;
@@ -82,7 +83,8 @@ const listPath = (
       : ASC_REVIEW_FIELDS,
   ].join('');
 
-const toStoreReply = ({ attributes }: IncludedResource): AscStoreReply => ({
+const toStoreReply = ({ id, attributes }: IncludedResource): AscStoreReply => ({
+  id,
   body:
     typeof attributes?.responseBody === 'string' ? attributes.responseBody : '',
   lastModifiedDate:
@@ -161,6 +163,13 @@ export class AscReviewsApi {
       }
     }
     return reviews;
+  }
+
+  async customerReview(reviewId: string): Promise<AscReviewWithResponse> {
+    const { data, included } = await this.requester.document<ReviewAttributes>(
+      `/v1/customerReviews/${encodeURIComponent(reviewId)}?include=response`,
+    );
+    return withResponseFrom(storeRepliesById(included))(data);
   }
 
   async respond(reviewId: string, text: string): Promise<AscReviewResponse> {

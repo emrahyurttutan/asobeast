@@ -11,6 +11,7 @@ import request from 'supertest';
 import { DEFAULT_WORKSPACE_ID } from '../src/common/tenancy/default-workspace';
 import { REVIEW_NOT_IN_APP_STORE_CONNECT } from '../src/reviews/asc-review-locator.service';
 import {
+  STORE_ALREADY_REPLIED,
   CONNECT_FIRST,
   REPLY_ROLE_NEEDED,
 } from '../src/reviews/review-reply-post-errors';
@@ -127,12 +128,43 @@ describe('Posting review replies (e2e)', () => {
     harness.gcs.reset();
   };
 
+  const SINGLE_REVIEW = /\/customerReviews\/[^?/]+\?include=response/;
+
+  const storeShows = (response: { id: string; state: string } | null) =>
+    answer({
+      data: {
+        ...CANDIDATE,
+        relationships: {
+          response: {
+            data: response && {
+              type: 'customerReviewResponses',
+              id: response.id,
+            },
+          },
+        },
+      },
+      included: response
+        ? [
+            {
+              type: 'customerReviewResponses',
+              id: response.id,
+              attributes: {
+                responseBody: 'Written in App Store Connect.',
+                lastModifiedDate: '2026-10-02T10:00:00-07:00',
+                state: response.state,
+              },
+            },
+          ]
+        : [],
+    });
+
   const scriptApple = () => {
     harness.asc.on(
       'GET',
-      /customerReviews/,
+      /\/apps\/[^/]+\/customerReviews/,
       answer({ data: [CANDIDATE], links: {} }),
     );
+    harness.asc.on('GET', SINGLE_REVIEW, storeShows(null));
     harness.asc.on('POST', /customerReviewResponses/, answer(RESPONSE, 201));
     harness.asc.on('DELETE', /customerReviewResponses/, answer(null, 204));
   };
@@ -229,7 +261,7 @@ describe('Posting review replies (e2e)', () => {
     });
     expect(review.repliedAt).not.toBeNull();
     expect(review.replyText).toBe(REPLY);
-    const [list] = appleCalls('GET', /customerReviews/);
+    const [list] = appleCalls('GET', /\/apps\/[^/]+\/customerReviews/);
     expect(list.path).toContain('/v1/apps/1234567890/customerReviews');
     expect(list.path).toContain('filter[territory]=USA');
     const [created] = appleCalls('POST', /customerReviewResponses/);
@@ -259,7 +291,8 @@ describe('Posting review replies (e2e)', () => {
 
     const again = await owner.post(postPath(appStore)).expect(200);
 
-    expect(appleCalls('GET', /customerReviews/)).toHaveLength(0);
+    expect(appleCalls('GET', /\/apps\/[^/]+\/customerReviews/)).toHaveLength(0);
+    expect(appleCalls('GET', SINGLE_REVIEW)).toHaveLength(1);
     expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(1);
     expect(
       (again.body as ReviewReplyPostResult).review.reply?.post?.postedText,
@@ -384,6 +417,70 @@ describe('Posting review replies (e2e)', () => {
       where: { reviewId: appStore.reviewId },
     });
     expect(row.postedAt).toBeNull();
+  });
+
+  it('refuses to post over a reply someone else gave in App Store Connect', async () => {
+    await connectBoth();
+    scriptApple();
+    harness.asc.on(
+      'GET',
+      SINGLE_REVIEW,
+      storeShows({ id: 'response-foreign', state: 'PUBLISHED' }),
+    );
+
+    const refused = await owner.post(postPath(appStore)).expect(409);
+
+    expect((refused.body as ApiErrorEnvelope).message).toBe(
+      STORE_ALREADY_REPLIED.APP_STORE,
+    );
+    expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(0);
+    const replied = await listOf(appStore.appId, '?replyState=replied');
+    expect(replied.reviews.map((each) => each.id)).toEqual([appStore.reviewId]);
+    expect(replied.reviews[0].replyText).toBe('Written in App Store Connect.');
+    await expect(replyAccess(Store.APP_STORE)).resolves.toMatchObject({
+      status: 'active',
+    });
+  });
+
+  it('re-posts over its own reply', async () => {
+    await connectBoth();
+    scriptApple();
+    await owner.post(postPath(appStore)).expect(200);
+    harness.asc.on(
+      'GET',
+      SINGLE_REVIEW,
+      storeShows({ id: 'response-1', state: 'PUBLISHED' }),
+    );
+    harness.asc.requests.length = 0;
+
+    await owner.post(postPath(appStore)).expect(200);
+
+    expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(1);
+  });
+
+  it('posts when the store shows no reply', async () => {
+    await connectBoth();
+    scriptApple();
+    harness.asc.on('GET', SINGLE_REVIEW, storeShows(null));
+
+    await owner.post(postPath(appStore)).expect(200);
+
+    expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(1);
+  });
+
+  it('sends nothing when the live read fails', async () => {
+    await connectBoth();
+    scriptApple();
+    harness.asc.on('GET', SINGLE_REVIEW, refusal(500, 'UNEXPECTED_ERROR'));
+
+    const failed = await owner.post(postPath(appStore));
+
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(0);
+    const review = await harness.prisma.review.findUniqueOrThrow({
+      where: { id: appStore.reviewId },
+    });
+    expect(review.repliedAt).toBeNull();
   });
 
   it('answers 404 when no app store connect review matches', async () => {

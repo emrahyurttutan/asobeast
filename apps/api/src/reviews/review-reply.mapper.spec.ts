@@ -19,6 +19,7 @@ const ROW: ReviewReply = {
   storeReviewId: null,
   storeResponseId: null,
   postedByUserId: null,
+  postedByTokenId: null,
   createdAt: UPDATED,
   updatedAt: UPDATED,
 };

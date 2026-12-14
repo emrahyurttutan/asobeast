@@ -66,6 +66,7 @@ function harness(options: Options = {}) {
   const prisma = {
     app: {
       findFirst: jest.fn().mockResolvedValue({
+        id: 'app-1',
         store,
         storeAppId: store === 'APP_STORE' ? '1234' : 'com.focus',
         country: 'us',
@@ -73,6 +74,7 @@ function harness(options: Options = {}) {
       }),
     },
     review: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findFirst: jest.fn().mockResolvedValue({
         id: 'rev-1',
         reviewId: 'store-review-1',
@@ -98,6 +100,9 @@ function harness(options: Options = {}) {
     ),
   };
   const asc = {
+    customerReview: jest
+      .fn()
+      .mockResolvedValue({ id: 'asc-review-9', response: null }),
     respond: jest.fn().mockResolvedValue({
       id: 'response-1',
       state: 'PENDING_PUBLISH',
@@ -228,6 +233,93 @@ describe('ReviewReplyPoster', () => {
     expect(connections.markReplyAccess).toHaveBeenCalledWith(
       'APP_STORE',
       'allowed',
+    );
+  });
+
+  it('reads the located review live before it responds', async () => {
+    const { poster, asc } = harness();
+
+    await poster.post('app-1', 'rev-1', USER);
+
+    expect(asc.customerReview).toHaveBeenCalledWith('asc-review-9');
+    expect(asc.customerReview.mock.invocationCallOrder[0]).toBeLessThan(
+      asc.respond.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('refuses with 409 and keeps the reply the store shows when it is not ours', async () => {
+    const { poster, asc, prisma, tx, connections } = harness({
+      storeResponseId: 'ours',
+    });
+    asc.customerReview.mockResolvedValue({
+      id: 'asc-review-9',
+      response: {
+        id: 'theirs',
+        body: 'Written in the console',
+        lastModifiedDate: '2026-10-02T10:00:00.000Z',
+        state: 'PUBLISHED',
+      },
+    });
+
+    await expect(poster.post('app-1', 'rev-1', USER)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+
+    expect(asc.respond).not.toHaveBeenCalled();
+    expect(prisma.review.updateMany).toHaveBeenCalledWith({
+      where: { id: 'rev-1', appId: 'app-1' },
+      data: {
+        repliedAt: new Date('2026-10-02T10:00:00.000Z'),
+        replyText: 'Written in the console',
+      },
+    });
+    expect(tx.reviewReply.upsert).not.toHaveBeenCalled();
+    expect(connections.markReplyAccess).not.toHaveBeenCalled();
+    expect(connections.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('posts over the reply it posted itself', async () => {
+    const { poster, asc } = harness({ storeResponseId: 'ours' });
+    asc.customerReview.mockResolvedValue({
+      id: 'asc-review-9',
+      response: {
+        id: 'ours',
+        body: 'Old',
+        lastModifiedDate: '2026-10-02T10:00:00.000Z',
+        state: 'PUBLISHED',
+      },
+    });
+
+    await poster.post('app-1', 'rev-1', USER);
+
+    expect(asc.respond).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when the live read fails', async () => {
+    const { poster, asc } = harness();
+    asc.customerReview.mockRejectedValue(
+      new AscError('down', 500, 'UNEXPECTED_ERROR'),
+    );
+
+    await expect(poster.post('app-1', 'rev-1', USER)).rejects.toBeDefined();
+
+    expect(asc.respond).not.toHaveBeenCalled();
+  });
+
+  it('locates again when the live read finds the remembered id gone', async () => {
+    const { poster, asc, locator } = harness({ storeReviewId: 'asc-stale' });
+    locator.locate
+      .mockResolvedValueOnce('asc-stale')
+      .mockResolvedValueOnce('asc-fresh');
+    asc.customerReview
+      .mockRejectedValueOnce(new AscError('gone', 404, 'NOT_FOUND'))
+      .mockResolvedValueOnce({ id: 'asc-fresh', response: null });
+
+    await poster.post('app-1', 'rev-1', USER);
+
+    expect(asc.respond).toHaveBeenCalledWith(
+      'asc-fresh',
+      'Thanks, fixed in 3.5',
     );
   });
 

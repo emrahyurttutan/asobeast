@@ -16,6 +16,7 @@ import { AscError } from '../store-connect/asc-errors';
 import type {
   AscReviewResponse,
   AscReviewsApi,
+  AscStoreReply,
 } from '../store-connect/asc-reviews-api';
 import {
   CONNECTION_REJECTED,
@@ -28,8 +29,13 @@ import {
   type LocatableReview,
 } from './asc-review-locator.service';
 import { assertWithinReplyLimit } from './review-replies.service';
-import { CONNECT_FIRST, postRefusalOf } from './review-reply-post-errors';
+import {
+  CONNECT_FIRST,
+  postRefusalOf,
+  STORE_ALREADY_REPLIED,
+} from './review-reply-post-errors';
 import { ReviewsService } from './reviews.service';
+import { foreignAppleReply } from './store-reply-ownership';
 
 export const NO_KEPT_REPLY = 'Save a reply before posting it.';
 export const NOTHING_POSTED = 'This reply has not been posted to the store.';
@@ -196,23 +202,68 @@ export class ReviewReplyPoster {
     text: string,
   ): Promise<{ storeReviewId: string; response: AscReviewResponse }> {
     const remembered = review.storeReviewId ?? review.reply?.storeReviewId;
-    const storeReviewId = await this.locator.locate(api, app, review);
     try {
-      return {
-        storeReviewId,
-        response: await api.respond(storeReviewId, text),
-      };
+      return await this.respondOnce(api, app, review, text);
     } catch (error) {
       if (!remembered || !isMissing(error)) throw error;
-      const located = await this.locator.locate(api, app, {
-        ...review,
-        storeReviewId: null,
-        reply: review.reply && { ...review.reply, storeReviewId: null },
+      return this.respondOnce(
+        api,
+        app,
+        {
+          ...review,
+          storeReviewId: null,
+          reply: review.reply && { ...review.reply, storeReviewId: null },
+        },
+        text,
+      );
+    }
+  }
+
+  /**
+   * Locates the review, reads it live and posts only when the store shows no
+   * reply AsoBeast did not post. A foreign reply is kept on the review, and
+   * nothing is sent.
+   */
+  private async respondOnce(
+    api: AscReviewsApi,
+    app: PostTarget['app'],
+    review: PostTarget['review'],
+    text: string,
+  ): Promise<{ storeReviewId: string; response: AscReviewResponse }> {
+    const storeReviewId = await this.locator.locate(api, app, review);
+    const live = await api.customerReview(storeReviewId);
+    const foreign = foreignAppleReply(
+      live.response,
+      review.reply?.storeResponseId ?? null,
+    );
+    if (foreign) {
+      await this.keepForeignReply(app.id, review.id, foreign);
+      throw new ConflictException(STORE_ALREADY_REPLIED.APP_STORE);
+    }
+    return {
+      storeReviewId,
+      response: await api.respond(storeReviewId, text),
+    };
+  }
+
+  private async keepForeignReply(
+    appId: string,
+    reviewId: string,
+    reply: AscStoreReply,
+  ): Promise<void> {
+    const modified = new Date(reply.lastModifiedDate);
+    try {
+      await this.prisma.review.updateMany({
+        where: { id: reviewId, appId },
+        data: {
+          repliedAt: Number.isNaN(modified.getTime()) ? new Date() : modified,
+          replyText: reply.body,
+        },
       });
-      return {
-        storeReviewId: located,
-        response: await api.respond(located, text),
-      };
+    } catch (error) {
+      this.logger.warn(
+        `the store reply was not kept on the review: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
