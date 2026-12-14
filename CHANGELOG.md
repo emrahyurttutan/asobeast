@@ -3,6 +3,13 @@
 All notable changes to asobeast are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.0](https://github.com/emrahyurttutan/asobeast/compare/v2.4.0...v2.5.0) (2026-12-14)
+
+
+### Features
+
+* **api:** let a token with the reviews:post grant post review replies ([#16](https://github.com/emrahyurttutan/asobeast/issues/16)) ([eb44e9c](https://github.com/emrahyurttutan/asobeast/commit/eb44e9cd4a1bd78c06e4712184421e23cbadf8fe))
+
 ## [2.4.0](https://github.com/emrahyurttutan/asobeast/compare/v2.3.0...v2.4.0) (2026-12-14)
 
 
