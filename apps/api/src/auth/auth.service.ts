@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -258,6 +259,11 @@ export class AuthService {
     dto: CreateTokenDto,
     now = new Date(),
   ): Promise<ApiTokenCreated> {
+    const scope = dto.scope ?? DEFAULT_API_TOKEN_SCOPE;
+    const grants = dto.grants ?? [];
+    if (grants.length > 0 && scope !== 'write') {
+      throw new BadRequestException(GRANT_NEEDS_WRITE);
+    }
     const token = API_TOKEN_PREFIX + randomBytes(24).toString('hex');
     const row = await this.prisma.apiToken.create({
       data: {
@@ -265,7 +271,8 @@ export class AuthService {
         name: dto.name,
         tokenHash: sha256(token),
         prefix: token.slice(0, 12),
-        scope: dto.scope ?? DEFAULT_API_TOKEN_SCOPE,
+        scope,
+        grants,
         expiresAt: expiryOf(dto.expiresInDays, now),
       },
     });
@@ -405,6 +412,9 @@ function scopeOf(row: ApiToken): ApiTokenScope {
     ? (row.scope as ApiTokenScope)
     : DEFAULT_API_TOKEN_SCOPE;
 }
+
+export const GRANT_NEEDS_WRITE =
+  'The reviews:post grant needs the write scope.';
 
 export function grantsOf(row: { grants: string[] }): ApiTokenGrant[] {
   return row.grants.filter((grant): grant is ApiTokenGrant =>
