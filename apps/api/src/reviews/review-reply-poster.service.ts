@@ -262,7 +262,7 @@ export class ReviewReplyPoster {
       });
     } catch (error) {
       this.logger.warn(
-        `the store reply was not kept on the review: ${error instanceof Error ? error.message : String(error)}`,
+        `the store reply was not kept on the review (${error instanceof Error ? error.name : 'unknown error'})`,
       );
     }
   }

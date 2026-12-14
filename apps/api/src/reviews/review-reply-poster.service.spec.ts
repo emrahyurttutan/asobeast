@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  Logger,
   ForbiddenException,
   NotFoundException,
   UnprocessableEntityException,
@@ -276,6 +277,37 @@ describe('ReviewReplyPoster', () => {
     expect(tx.reviewReply.upsert).not.toHaveBeenCalled();
     expect(connections.markReplyAccess).not.toHaveBeenCalled();
     expect(connections.markRejected).not.toHaveBeenCalled();
+  });
+
+  it('keeps reply text out of the log when keeping the foreign reply fails', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const { poster, asc, prisma } = harness({ storeResponseId: 'ours' });
+      asc.customerReview.mockResolvedValue({
+        id: 'asc-review-9',
+        response: {
+          id: 'theirs',
+          body: 'Secret store reply',
+          lastModifiedDate: '2026-10-02T10:00:00.000Z',
+          state: 'PUBLISHED',
+        },
+      });
+      prisma.review.updateMany.mockRejectedValue(
+        new Error('Invalid invocation: replyText: "Secret store reply"'),
+      );
+
+      await expect(poster.post('app-1', 'rev-1', USER)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+
+      expect(warn).toHaveBeenCalled();
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('Secret store');
+      expect(asc.respond).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('posts over the reply it posted itself', async () => {
