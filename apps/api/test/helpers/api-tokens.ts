@@ -11,6 +11,7 @@ export interface TokenHolder {
   workspaceId: string;
   role: string;
   scope?: string;
+  grants?: string[];
 }
 
 export function truncateUsers(prisma: PrismaClient): Promise<number> {
@@ -37,6 +38,7 @@ export async function seedApiToken(
 ): Promise<string> {
   const plaintext = `asob_${holder.seed.padEnd(48, '0')}`;
   const scope = holder.scope ?? 'read';
+  const grants = holder.grants ?? [];
   const user = await prisma.user.upsert({
     where: { email: holder.email },
     update: { role: holder.role, workspaceId: holder.workspaceId },
@@ -49,13 +51,14 @@ export async function seedApiToken(
   });
   await prisma.apiToken.upsert({
     where: { tokenHash: sha256(plaintext) },
-    update: { scope },
+    update: { scope, grants },
     create: {
       userId: user.id,
       name: 'e2e',
       tokenHash: sha256(plaintext),
       prefix: plaintext.slice(0, 12),
       scope,
+      grants,
     },
   });
   return plaintext;

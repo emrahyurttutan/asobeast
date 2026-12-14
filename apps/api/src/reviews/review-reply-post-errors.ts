@@ -55,6 +55,13 @@ export const CONNECT_FIRST: Record<Store, string> = {
     'Connect Google Play in Integrations, Store connections, to post replies from here.',
 };
 
+export const STORE_ALREADY_REPLIED: Record<Store, string> = {
+  APP_STORE:
+    'App Store Connect already shows a reply to this review that asobeast did not post. Nothing was sent, and the review now shows that reply.',
+  GOOGLE_PLAY:
+    'Google Play already shows a reply to this review that asobeast did not post. Nothing was sent, and the review now shows that reply.',
+};
+
 export const PLAY_REPLY_SETUP_GUIDE =
   'https://docs.asobeast.com/integrations/google-play#use-a-service-account-key';
 

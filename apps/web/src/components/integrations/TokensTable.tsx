@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/table";
 import { formatDate, formatNumber } from "@/lib/format";
 import { RevokeTokenButton } from "./RevokeTokenButton";
+import { GRANT_BADGES } from "./token-grants";
 import { SCOPE_LABELS } from "./token-scopes";
 
 const WIDE_ONLY = "hidden sm:table-cell";
@@ -70,6 +71,14 @@ function TokenRow({
       </TableCell>
       <TableCell>
         <span>{SCOPE_LABELS[token.scope]}</span>
+        {token.grants.map((grant) => (
+          <span
+            key={grant}
+            className="block text-caption text-faint-foreground"
+          >
+            {GRANT_BADGES[grant]}
+          </span>
+        ))}
       </TableCell>
       <TableCell className={WIDE_ONLY}>
         <Expiry token={token} />

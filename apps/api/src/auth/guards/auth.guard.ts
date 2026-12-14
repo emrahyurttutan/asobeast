@@ -35,6 +35,8 @@ export class AuthGuard implements CanActivate {
     req.user = resolved.user;
     req.credential = resolved.credential;
     req.tokenScope = resolved.tokenScope;
+    req.tokenId = resolved.tokenId;
+    req.tokenGrants = resolved.tokenGrants;
     req.sessionId = resolved.sessionId;
     this.workspace.bind(resolved.user.workspaceId);
     return true;

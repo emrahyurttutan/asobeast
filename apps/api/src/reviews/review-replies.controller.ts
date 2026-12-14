@@ -20,7 +20,9 @@ import {
 } from '@asobeast/shared';
 import { AI_ALLOWANCE_SPENT_RESPONSE } from '../ai/ai-allowance.errors';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { CurrentTokenId } from '../auth/decorators/current-token-id.decorator';
 import { SessionOnly } from '../auth/decorators/session-only.decorator';
+import { SessionOrGrant } from '../auth/decorators/session-or-grant.decorator';
 import { ReviewReplyDraftDto } from './dto/review-reply-draft.dto';
 import { ReviewReplyPatchDto } from './dto/review-reply-patch.dto';
 import { ReviewRepliesService } from './review-replies.service';
@@ -64,18 +66,19 @@ export class ReviewRepliesController {
 
   @Post('post')
   @HttpCode(200)
-  @SessionOnly()
+  @SessionOrGrant('reviews:post')
   @ApiOperation({
     summary: 'Post the kept reply of a review to its store',
     description:
-      'Sends the saved reply text to App Store Connect or Google Play with the key connected in Integrations, records when and what was posted, and marks the review replied. Posting again after an edit replaces the reply on the store. Through a signed in session only. Answers 400 without saved text or over the store limit, 403 when the connected key may not reply, 404 when the store does not know the review, 409 without a usable connection, 422 when the store refuses the reply and 429 when the store asks to slow down.',
+      'Sends the saved reply text to App Store Connect or Google Play with the key connected in Integrations, records when and what was posted, and marks the review replied. Posting again after an edit replaces the reply on the store. Through a signed in session, or a write token the owner granted reviews:post. Answers 400 without saved text or over the store limit, 403 when the connected key may not reply, 404 when the store does not know the review, 409 without a usable connection or when the store already holds a reply asobeast did not post (nothing is sent; the review is reread with the reply the store holds), 422 when the store refuses the reply and 429 when the store asks to slow down.',
   })
   post(
     @Param('id') id: string,
     @Param('reviewId') reviewId: string,
     @CurrentUser() user: User,
+    @CurrentTokenId() tokenId: string | null,
   ): Promise<ReviewReplyPostResult> {
-    return this.poster.post(id, reviewId, user.id);
+    return this.poster.post(id, reviewId, { userId: user.id, tokenId });
   }
 
   @Delete('post')

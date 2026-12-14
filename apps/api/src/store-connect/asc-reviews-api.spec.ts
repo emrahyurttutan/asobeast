@@ -43,6 +43,7 @@ describe('AscReviewsApi.customerReviewsWithResponses', () => {
       [
         '00000028-b08c-0014-729e-fbd500000001',
         {
+          id: 'resp-1',
           body: 'Thanks, version 3.5 fixes it.',
           lastModifiedDate: '2026-09-06T10:00:00-07:00',
           state: 'PUBLISHED',
@@ -235,6 +236,88 @@ describe('AscReviewsApi.customerReviews', () => {
         maxPages: 1,
       }),
     ).rejects.toBeInstanceOf(AscForbiddenError);
+  });
+});
+
+describe('AscReviewsApi.customerReview', () => {
+  const single = (response: unknown) => ({
+    data: {
+      type: 'customerReviews',
+      id: 'asc-1',
+      attributes: { rating: 3, body: 'Fine', territory: 'USA' },
+      relationships: { response: { data: response } },
+    },
+  });
+
+  it('reads one review with its response', async () => {
+    const { api, requests } = recorded(
+      ok({
+        ...single({ type: 'customerReviewResponses', id: 'resp-7' }),
+        included: [
+          {
+            type: 'customerReviewResponses',
+            id: 'resp-7',
+            attributes: {
+              responseBody: 'Thanks',
+              lastModifiedDate: '2026-10-01T10:00:00-07:00',
+              state: 'PENDING_PUBLISH',
+            },
+          },
+        ],
+      }),
+    );
+
+    const review = await api.customerReview('asc-1');
+
+    expect(requests[0].path).toBe('/v1/customerReviews/asc-1?include=response');
+    expect(review).toMatchObject({ id: 'asc-1', rating: 3 });
+    expect(review.response).toEqual({
+      id: 'resp-7',
+      body: 'Thanks',
+      lastModifiedDate: '2026-10-01T10:00:00-07:00',
+      state: 'PENDING_PUBLISH',
+    });
+  });
+
+  it('reads one review with no response', async () => {
+    const { api } = recorded(ok(single(null)));
+
+    await expect(api.customerReview('asc-1')).resolves.toMatchObject({
+      id: 'asc-1',
+      response: null,
+    });
+  });
+
+  it('keeps a reply whose resource was not included as a reply', async () => {
+    const { api } = recorded(
+      ok(single({ type: 'customerReviewResponses', id: 'resp-9' })),
+    );
+
+    const review = await api.customerReview('asc-1');
+
+    expect(review.response).toMatchObject({ id: 'resp-9' });
+  });
+
+  it('refuses an answer without the response relationship', async () => {
+    const { api } = recorded(
+      ok({
+        data: {
+          type: 'customerReviews',
+          id: 'asc-1',
+          attributes: { rating: 3, body: 'Fine', territory: 'USA' },
+        },
+      }),
+    );
+
+    await expect(api.customerReview('asc-1')).rejects.toBeInstanceOf(AscError);
+  });
+
+  it('reads a 404 as an error with that status', async () => {
+    const { api } = recorded(failure(404, 'NOT_FOUND'));
+
+    await expect(api.customerReview('asc-1')).rejects.toMatchObject({
+      status: 404,
+    });
   });
 });
 

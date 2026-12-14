@@ -1,5 +1,11 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { ENTRY_STEPS, type AuthUser, type EntryStep } from './auth';
+import {
+  API_TOKEN_GRANTS,
+  API_TOKEN_SCOPES,
+  ENTRY_STEPS,
+  type AuthUser,
+  type EntryStep,
+} from './auth';
 
 describe('entry steps', () => {
   it('names the two steps an account can owe', () => {
@@ -10,5 +16,15 @@ describe('entry steps', () => {
     expectTypeOf<AuthUser['entryStep']>().toEqualTypeOf<
       EntryStep | undefined
     >();
+  });
+});
+
+describe('api token grants', () => {
+  it('names reviews:post as the only grant', () => {
+    expect(API_TOKEN_GRANTS).toEqual(['reviews:post']);
+  });
+
+  it('leaves the scopes at read and write', () => {
+    expect(API_TOKEN_SCOPES).toEqual(['read', 'write']);
   });
 });

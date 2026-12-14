@@ -47,6 +47,10 @@ export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
 
 export const DEFAULT_API_TOKEN_SCOPE: ApiTokenScope = 'read';
 
+export const API_TOKEN_GRANTS = ['reviews:post'] as const;
+
+export type ApiTokenGrant = (typeof API_TOKEN_GRANTS)[number];
+
 export const API_TOKEN_MAX_EXPIRY_DAYS = 365;
 
 export interface ApiTokenItem {
@@ -54,6 +58,7 @@ export interface ApiTokenItem {
   name: string;
   prefix: string;
   scope: ApiTokenScope;
+  grants: ApiTokenGrant[];
   expiresAt: string | null;
   expired: boolean;
   lastUsedAt: string | null;
@@ -84,6 +89,7 @@ export interface ChangePasswordRequest {
 export interface ApiTokenCreateRequest {
   name: string;
   scope?: ApiTokenScope;
+  grants?: ApiTokenGrant[];
   expiresInDays?: number;
 }
 

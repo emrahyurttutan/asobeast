@@ -115,6 +115,20 @@ export class AscRequester {
     }
   }
 
+  /** Reads one resource (a `data` object, not a list) with its included ones. */
+  async document<T>(
+    path: string,
+  ): Promise<{ data: Resource<T>; included: IncludedResource[] }> {
+    const response = await this.send({ method: 'GET', path });
+    const body = response.body;
+    return {
+      data: createdResource<T>(response),
+      included: isRecord(body)
+        ? includedOf(body as unknown as Page<unknown>)
+        : [],
+    };
+  }
+
   async send(request: AscRequest, retry = true): Promise<AscResponse> {
     const signed =
       request.absoluteUrl === undefined

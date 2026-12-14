@@ -17,6 +17,7 @@ import type {
   AscReviewResponse,
   AscReviewsApi,
 } from '../store-connect/asc-reviews-api';
+import type { PlayDeveloperReply } from '../store-connect/play/play-publisher-api';
 import {
   CONNECTION_REJECTED,
   type OpenedConnection,
@@ -28,8 +29,13 @@ import {
   type LocatableReview,
 } from './asc-review-locator.service';
 import { assertWithinReplyLimit } from './review-replies.service';
-import { CONNECT_FIRST, postRefusalOf } from './review-reply-post-errors';
+import {
+  CONNECT_FIRST,
+  postRefusalOf,
+  STORE_ALREADY_REPLIED,
+} from './review-reply-post-errors';
 import { ReviewsService } from './reviews.service';
+import { foreignAppleReply, foreignPlayReply } from './store-reply-ownership';
 
 export const NO_KEPT_REPLY = 'Save a reply before posting it.';
 export const NOTHING_POSTED = 'This reply has not been posted to the store.';
@@ -41,11 +47,14 @@ interface PostTarget {
   app: LocatableApp & { store: Store };
   review: LocatableReview & {
     reviewId: string;
+    repliedAt: Date | null;
+    replyText: string | null;
     reply: {
       text: string;
       storeReviewId: string | null;
       storeResponseId: string | null;
       postedAt: Date | null;
+      postedText: string | null;
     } | null;
   };
 }
@@ -57,12 +66,18 @@ interface Posted {
   storeResponseId: string | null;
 }
 
+export interface ReplyPoster {
+  userId: string;
+  tokenId: string | null;
+}
+
 const UNPOSTED = {
   postedAt: null,
   postedText: null,
   postState: null,
   storeResponseId: null,
   postedByUserId: null,
+  postedByTokenId: null,
   repliedAt: null,
 };
 
@@ -86,7 +101,7 @@ export class ReviewReplyPoster {
   async post(
     appId: string,
     reviewId: string,
-    userId: string,
+    by: ReplyPoster,
   ): Promise<ReviewReplyPostResult> {
     const workspaceId = this.workspace.require('a review reply post');
     const { app, review } = await this.target(appId, reviewId);
@@ -96,7 +111,7 @@ export class ReviewReplyPoster {
     const posted = await this.attempt(app.store, () =>
       app.store === 'APP_STORE'
         ? this.toAppStore(app, review, text)
-        : this.toPlay(app, review.reviewId, text),
+        : this.toPlay(app, review, text),
     );
     const columns = {
       postedAt: posted.postedAt,
@@ -104,7 +119,8 @@ export class ReviewReplyPoster {
       postState: posted.state,
       storeReviewId: posted.storeReviewId,
       storeResponseId: posted.storeResponseId,
-      postedByUserId: userId,
+      postedByUserId: by.userId,
+      postedByTokenId: by.tokenId,
       repliedAt: posted.postedAt,
     };
     await this.prisma.withTransaction(async (tx) => {
@@ -189,42 +205,116 @@ export class ReviewReplyPoster {
     text: string,
   ): Promise<{ storeReviewId: string; response: AscReviewResponse }> {
     const remembered = review.storeReviewId ?? review.reply?.storeReviewId;
-    const storeReviewId = await this.locator.locate(api, app, review);
     try {
-      return {
-        storeReviewId,
-        response: await api.respond(storeReviewId, text),
-      };
+      return await this.respondOnce(api, app, review, text);
     } catch (error) {
       if (!remembered || !isMissing(error)) throw error;
-      const located = await this.locator.locate(api, app, {
-        ...review,
-        storeReviewId: null,
-        reply: review.reply && { ...review.reply, storeReviewId: null },
+      return this.respondOnce(
+        api,
+        app,
+        {
+          ...review,
+          storeReviewId: null,
+          reply: review.reply && { ...review.reply, storeReviewId: null },
+        },
+        text,
+      );
+    }
+  }
+
+  /**
+   * Locates the review, reads it live and posts only when the store shows no
+   * reply AsoBeast did not post. A foreign reply is kept on the review, and
+   * nothing is sent.
+   */
+  private async respondOnce(
+    api: AscReviewsApi,
+    app: PostTarget['app'],
+    review: PostTarget['review'],
+    text: string,
+  ): Promise<{ storeReviewId: string; response: AscReviewResponse }> {
+    const storeReviewId = await this.locator.locate(api, app, review);
+    const live = await api.customerReview(storeReviewId);
+    const foreign = foreignAppleReply(
+      live.response,
+      review.reply?.storeResponseId ?? null,
+    );
+    if (foreign) {
+      const modified = new Date(foreign.lastModifiedDate);
+      await this.keepForeignReply(app.id, review.id, {
+        repliedAt: Number.isNaN(modified.getTime()) ? new Date() : modified,
+        replyText: foreign.body,
       });
-      return {
-        storeReviewId: located,
-        response: await api.respond(located, text),
-      };
+      throw new ConflictException(STORE_ALREADY_REPLIED.APP_STORE);
+    }
+    return {
+      storeReviewId,
+      response: await api.respond(storeReviewId, text),
+    };
+  }
+
+  private async keepForeignReply(
+    appId: string,
+    reviewId: string,
+    reply: { repliedAt: Date; replyText: string },
+  ): Promise<void> {
+    try {
+      await this.prisma.review.updateMany({
+        where: { id: reviewId, appId },
+        data: reply,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `the store reply was not kept on the review (${error instanceof Error ? error.name : 'unknown error'})`,
+      );
     }
   }
 
   private async toPlay(
     app: PostTarget['app'],
-    storeReviewId: string,
+    review: PostTarget['review'],
     text: string,
   ): Promise<Posted> {
     const api = this.usable(
       app.store,
       await this.connections.openPlayPublisher(),
     );
-    const reply = await api.reply(app.storeAppId, storeReviewId, text);
+    const postedText = review.reply?.postedText ?? null;
+    const live = await api.review(app.storeAppId, review.reviewId);
+    const foreign = live
+      ? foreignPlayReply(live.reply, postedText)
+      : this.syncedForeignReply(review, postedText);
+    if (foreign) {
+      if (live) {
+        await this.keepForeignReply(app.id, review.id, {
+          repliedAt: foreign.lastModified,
+          replyText: foreign.text,
+        });
+      }
+      throw new ConflictException(STORE_ALREADY_REPLIED.GOOGLE_PLAY);
+    }
+    const reply = await api.reply(app.storeAppId, review.reviewId, text);
     return {
       postedAt: reply.lastEdited,
       state: 'published',
       storeReviewId: null,
       storeResponseId: null,
     };
+  }
+
+  /**
+   * Google only shows a review for a week. For an older one the reply state
+   * the last sync recorded is all there is to go by.
+   */
+  private syncedForeignReply(
+    review: PostTarget['review'],
+    postedText: string | null,
+  ): PlayDeveloperReply | null {
+    if (!review.repliedAt) return null;
+    return foreignPlayReply(
+      { text: review.replyText ?? '', lastModified: review.repliedAt },
+      postedText,
+    );
   }
 
   private usable<A>(store: Store, opened: OpenedConnection<A> | null): A {
@@ -288,12 +378,15 @@ export class ReviewReplyPoster {
         title: true,
         text: true,
         reviewedAt: true,
+        repliedAt: true,
+        replyText: true,
         reply: {
           select: {
             text: true,
             storeReviewId: true,
             storeResponseId: true,
             postedAt: true,
+            postedText: true,
           },
         },
       },

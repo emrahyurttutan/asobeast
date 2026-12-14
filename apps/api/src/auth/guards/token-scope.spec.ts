@@ -3,6 +3,10 @@ import { Reflector } from '@nestjs/core';
 import type { AuthenticatedRequest } from '../auth.types';
 import { SpendsStoreCapacity } from '../decorators/spends-store-capacity.decorator';
 import { SessionOnly } from '../decorators/session-only.decorator';
+import {
+  GRANT_NEEDED,
+  SessionOrGrant,
+} from '../decorators/session-or-grant.decorator';
 import { ReadOnlyEndpoint } from '../read-access';
 import { TokenScopeGuard } from './token-scope.guard';
 
@@ -121,6 +125,66 @@ describe('TokenScopeGuard', () => {
           }),
         ),
       ).toBe(true);
+    });
+  });
+
+  describe('a route a session or a granted token may use', () => {
+    const grantedRoute = () => SessionOrGrant('reviews:post');
+
+    it('lets a session through', () => {
+      expect(
+        guard.canActivate(
+          contextFor({ method: 'POST', credential: 'session' }, grantedRoute()),
+        ),
+      ).toBe(true);
+    });
+
+    it('lets a write token with the grant through', () => {
+      expect(
+        guard.canActivate(
+          contextFor(
+            {
+              method: 'POST',
+              credential: 'token',
+              tokenScope: 'write',
+              tokenGrants: ['reviews:post'],
+            },
+            grantedRoute(),
+          ),
+        ),
+      ).toBe(true);
+    });
+
+    it('refuses a write token without the grant with GRANT_NEEDED', () => {
+      expect(() =>
+        guard.canActivate(
+          contextFor(
+            {
+              method: 'POST',
+              credential: 'token',
+              tokenScope: 'write',
+              tokenGrants: [],
+            },
+            grantedRoute(),
+          ),
+        ),
+      ).toThrow(GRANT_NEEDED['reviews:post']);
+    });
+
+    it('refuses a read token that somehow carries the grant', () => {
+      expect(() =>
+        guard.canActivate(
+          contextFor(
+            {
+              method: 'POST',
+              credential: 'token',
+              tokenScope: 'read',
+              tokenGrants: ['reviews:post'],
+            },
+            grantedRoute(),
+          ),
+        ),
+      ).toThrow(ForbiddenException);
     });
   });
 });

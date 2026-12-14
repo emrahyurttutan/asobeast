@@ -57,6 +57,7 @@ async function routeConnectCard(page: Page) {
         name: body.name,
         prefix: "asob_aaaaaaa",
         scope: body.scope ?? "read",
+        grants: [],
         expiresAt: null,
         expired: false,
         lastUsedAt: null,

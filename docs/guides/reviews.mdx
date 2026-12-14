@@ -43,7 +43,7 @@ Each review shows one of four states. **Needs reply** has no reply anywhere, **D
 
 ### Post a reply
 
-With the store connected, the composer's main button is **Post to App Store** or **Post to Google Play**. It saves the text first, then asks you to confirm: the dialog shows the exact text and the store's rules. A reply is public under the review, a review has one reply, and a reply must not ask for a rating or offer anything in return. Only a click posts, and only through a signed in session, so a personal API token or an agent never posts. Members can post as well as the owner.
+With the store connected, the composer's main button is **Post to App Store** or **Post to Google Play**. It saves the text first, then asks you to confirm: the dialog shows the exact text and the store's rules. A reply is public under the review, a review has one reply, and a reply must not ask for a rating or offer anything in return. A click in a signed in session posts, and so does a write personal API token whose owner granted it `reviews:post` when it was created; a token without that grant, a read token and the MCP tools never post, and no token can withdraw a reply. Members can post as well as the owner.
 
 Once the store accepts the reply, the review counts as replied everywhere: the badge, the counts and the filter read it at once, and the Action Center on its next run. On the App Store the badge reads **Pending publication**, because Apple publishes a response within 24 hours. On Google Play it reads **Posted**, and the next daily sync reads the same reply back from the store.
 

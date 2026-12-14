@@ -40,6 +40,7 @@ export interface ReviewListQuery {
 }
 
 export interface AscStoreReply {
+  id: string;
   body: string;
   lastModifiedDate: string;
   state: AscResponseState;
@@ -82,7 +83,8 @@ const listPath = (
       : ASC_REVIEW_FIELDS,
   ].join('');
 
-const toStoreReply = ({ attributes }: IncludedResource): AscStoreReply => ({
+const toStoreReply = ({ id, attributes }: IncludedResource): AscStoreReply => ({
+  id,
   body:
     typeof attributes?.responseBody === 'string' ? attributes.responseBody : '',
   lastModifiedDate:
@@ -111,6 +113,41 @@ const withResponseFrom =
       response: responseId ? (replies.get(responseId) ?? null) : null,
     };
   };
+
+/**
+ * The single-review read decides whether anything is sent, so it fails
+ * closed: a reply whose resource was not included still counts as a reply, and
+ * an answer without the response relationship is not read at all.
+ */
+function liveReview({
+  data,
+  included,
+}: {
+  data: Resource<ReviewAttributes>;
+  included: IncludedResource[];
+}): AscReviewWithResponse {
+  const relationship = data.relationships?.response;
+  if (!relationship || relationship.data === undefined) {
+    throw new AscError(
+      'App Store Connect answered a review without its response relationship',
+      502,
+      null,
+    );
+  }
+  const responseId = relationship.data?.id;
+  const replies = storeRepliesById(included);
+  return {
+    ...toCustomerReview(data),
+    response: responseId
+      ? (replies.get(responseId) ?? {
+          id: responseId,
+          body: '',
+          lastModifiedDate: '',
+          state: 'PENDING_PUBLISH',
+        })
+      : null,
+  };
+}
 
 const olderThan = (
   review: AscCustomerReview | undefined,
@@ -161,6 +198,14 @@ export class AscReviewsApi {
       }
     }
     return reviews;
+  }
+
+  async customerReview(reviewId: string): Promise<AscReviewWithResponse> {
+    return liveReview(
+      await this.requester.document<ReviewAttributes>(
+        `/v1/customerReviews/${encodeURIComponent(reviewId)}?include=response`,
+      ),
+    );
   }
 
   async respond(reviewId: string, text: string): Promise<AscReviewResponse> {

@@ -178,6 +178,16 @@ describe('Read-only token scope (e2e)', () => {
   });
 
   describe('what each scope may change through the write routes', () => {
+    it('no mcp tool wraps the reply post route', () => {
+      const paths = [
+        ...MCP_TOOLS.map((tool) => tool.request(TOOL_INPUT).path),
+        ...MCP_WRITE_TOOLS.map((tool) => requestOf(tool, WRITE_INPUT).path),
+      ];
+      const wrapped = paths.filter((path) => path.endsWith('/reply/post'));
+
+      expect(wrapped).toEqual([]);
+    });
+
     it.each(MCP_WRITE_TOOLS.map((tool) => [tool.name, tool] as const))(
       'refuses %s to a read-only token',
       async (_name, tool) => {

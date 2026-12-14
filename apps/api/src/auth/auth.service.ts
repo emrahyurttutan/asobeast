@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -10,10 +11,12 @@ import { JwtService } from '@nestjs/jwt';
 import type { CookieOptions } from 'express';
 import * as argon2 from 'argon2';
 import {
+  API_TOKEN_GRANTS,
   API_TOKEN_PREFIX,
   API_TOKEN_SCOPES,
   DEFAULT_API_TOKEN_SCOPE,
   type ApiTokenCreated,
+  type ApiTokenGrant,
   type ApiTokenItem,
   type ApiTokenScope,
   type AuthStatus,
@@ -256,6 +259,11 @@ export class AuthService {
     dto: CreateTokenDto,
     now = new Date(),
   ): Promise<ApiTokenCreated> {
+    const scope = dto.scope ?? DEFAULT_API_TOKEN_SCOPE;
+    const grants = dto.grants ?? [];
+    if (grants.length > 0 && scope !== 'write') {
+      throw new BadRequestException(GRANT_NEEDS_WRITE);
+    }
     const token = API_TOKEN_PREFIX + randomBytes(24).toString('hex');
     const row = await this.prisma.apiToken.create({
       data: {
@@ -263,7 +271,8 @@ export class AuthService {
         name: dto.name,
         tokenHash: sha256(token),
         prefix: token.slice(0, 12),
-        scope: dto.scope ?? DEFAULT_API_TOKEN_SCOPE,
+        scope,
+        grants,
         expiresAt: expiryOf(dto.expiresInDays, now),
       },
     });
@@ -292,7 +301,12 @@ export class AuthService {
           data: { lastUsedAt: now, usageCount: { increment: 1 } },
         })
         .catch(() => undefined);
-      return { user: record.user, scope: scopeOf(record) };
+      return {
+        id: record.id,
+        user: record.user,
+        scope: scopeOf(record),
+        grants: grantsOf(record),
+      };
     });
   }
 
@@ -404,6 +418,15 @@ function scopeOf(row: ApiToken): ApiTokenScope {
     : DEFAULT_API_TOKEN_SCOPE;
 }
 
+export const GRANT_NEEDS_WRITE =
+  'The reviews:post grant needs the write scope.';
+
+export function grantsOf(row: { grants: string[] }): ApiTokenGrant[] {
+  return row.grants.filter((grant): grant is ApiTokenGrant =>
+    API_TOKEN_GRANTS.includes(grant as ApiTokenGrant),
+  );
+}
+
 function hasExpired(row: ApiToken, now: Date): boolean {
   return row.expiresAt !== null && row.expiresAt <= now;
 }
@@ -418,6 +441,7 @@ function toApiTokenItem(row: ApiToken, now: Date): ApiTokenItem {
     name: row.name,
     prefix: row.prefix,
     scope: scopeOf(row),
+    grants: grantsOf(row),
     expiresAt: row.expiresAt?.toISOString() ?? null,
     expired: hasExpired(row, now),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,

@@ -9,6 +9,7 @@ import {
 import {
   PlayApiDisabledError,
   PlayForbiddenError,
+  PlayReviewUnreadableError,
   PlayPublisherApi,
   PlayReplyRefusedError,
   PlayReviewMissingError,
@@ -39,6 +40,13 @@ const REPLIED = {
     },
   },
 };
+
+const reviewOf = (comments: unknown[]): GcsResponse => ({
+  status: 200,
+  body: { reviewId: 'gp:AOqp1', authorName: 'a', comments },
+});
+
+const USER_COMMENT = { userComment: { text: 'Crashes', starRating: 1 } };
 
 const googleError = (status: number, message: string): GcsResponse => ({
   status,
@@ -87,6 +95,64 @@ describe('PlayPublisherApi', () => {
       expect.stringContaining('gp%3AAOqp2:reply'),
     ]);
     expect(scopeOf(requests[0])).toBe(ANDROID_PUBLISHER_SCOPE);
+  });
+
+  it('reads the developer reply of one review', async () => {
+    const { api, requests } = recorded(
+      reviewOf([
+        USER_COMMENT,
+        {
+          developerComment: {
+            text: 'Written in Play Console.',
+            lastModified: { seconds: '1792584000', nanos: 0 },
+          },
+        },
+      ]),
+    );
+
+    await expect(api.review('com.example', 'gp:AOqp1')).resolves.toEqual({
+      reply: {
+        text: 'Written in Play Console.',
+        lastModified: new Date('2026-10-21T12:00:00.000Z'),
+      },
+    });
+    expect(requests[1]).toEqual({
+      method: 'GET',
+      url: 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/com.example/reviews/gp%3AAOqp1',
+      bearer: 'ya29',
+    });
+  });
+
+  it('reads a review with no developer reply', async () => {
+    const { api } = recorded(reviewOf([USER_COMMENT]));
+
+    await expect(api.review('com.example', 'gp:AOqp1')).resolves.toEqual({
+      reply: null,
+    });
+  });
+
+  it('refuses a developer reply whose text is not a string', async () => {
+    const { api } = recorded(
+      reviewOf([USER_COMMENT, { developerComment: { text: 42 } }]),
+    );
+
+    await expect(api.review('com.example', 'gp:AOqp1')).rejects.toBeInstanceOf(
+      PlayReviewUnreadableError,
+    );
+  });
+
+  it('answers null for a review older than a week', async () => {
+    const { api } = recorded(googleError(404, 'Review not found.'));
+
+    await expect(api.review('com.example', 'gp:AOqp1')).resolves.toBeNull();
+  });
+
+  it('maps a refused read like a refused reply', async () => {
+    const { api } = recorded(googleError(403, 'The caller has no role.'));
+
+    await expect(api.review('com.example', 'gp:AOqp1')).rejects.toBeInstanceOf(
+      PlayForbiddenError,
+    );
   });
 
   it('replies to a review', async () => {

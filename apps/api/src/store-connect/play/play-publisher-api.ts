@@ -28,6 +28,9 @@ export class PlayReplyRefusedError extends GcsError {}
 
 export class PlayReviewMissingError extends GcsError {}
 
+/** Google answered a review whose developer reply cannot be read. */
+export class PlayReviewUnreadableError extends GcsError {}
+
 export class PlayForbiddenError extends GcsError {}
 
 export class PlayApiDisabledError extends GcsError {
@@ -43,6 +46,20 @@ export class PlayApiDisabledError extends GcsError {
 export interface PlayReply {
   replyText: string;
   lastEdited: Date;
+}
+
+export interface PlayDeveloperReply {
+  text: string;
+  lastModified: Date;
+}
+
+interface ReviewAnswer {
+  comments?: {
+    developerComment?: {
+      text?: string;
+      lastModified?: { seconds?: string | number };
+    };
+  }[];
 }
 
 interface ReplyAnswer {
@@ -162,6 +179,42 @@ export class PlayPublisherApi {
     return {
       replyText: result?.replyText ?? text,
       lastEdited: editedAt(result?.lastEdited?.seconds),
+    };
+  }
+
+  /**
+   * Reads one review live. Google keeps a review for a week, so a 404 answers
+   * null: the review is no longer there to read.
+   */
+  async review(
+    packageName: string,
+    reviewId: string,
+  ): Promise<{ reply: PlayDeveloperReply | null } | null> {
+    const response = await this.transport({
+      method: 'GET',
+      url: `${this.origins.publisher}/androidpublisher/v3/applications/${encodeURIComponent(packageName)}/reviews/${encodeURIComponent(reviewId)}`,
+      bearer: await this.tokens.get(),
+    });
+    if (!isSuccess(response)) {
+      const error = replyErrorOf(response);
+      if (error instanceof PlayReviewMissingError) return null;
+      throw error;
+    }
+    const developer = (response.body as ReviewAnswer | null)?.comments?.find(
+      (comment) => comment.developerComment,
+    )?.developerComment;
+    if (!developer) return { reply: null };
+    if (typeof developer.text !== 'string') {
+      throw new PlayReviewUnreadableError(
+        'Google Play shows a developer reply that could not be read',
+        response.status,
+      );
+    }
+    return {
+      reply: {
+        text: developer.text,
+        lastModified: editedAt(developer.lastModified?.seconds),
+      },
     };
   }
 }

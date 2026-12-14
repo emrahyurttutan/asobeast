@@ -48,6 +48,8 @@ import {
 } from "@/components/layout/InlineQueryError";
 import { useSingleFlight } from "@/lib/single-flight";
 import { PanelBody, SettingsPanel } from "@/components/settings/SettingsPanel";
+import { Checkbox } from "@/components/ui/checkbox";
+import { GRANT_LABELS, grantsFor } from "./token-grants";
 import { SCOPE_LABELS } from "./token-scopes";
 import { TokensTable } from "./TokensTable";
 
@@ -126,6 +128,7 @@ function TokenForm({ onCreated }: { onCreated: (t: ApiTokenCreated) => void }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [scope, setScope] = useState<ApiTokenScope>(DEFAULT_API_TOKEN_SCOPE);
+  const [postsReplies, setPostsReplies] = useState(false);
   const [expiry, setExpiry] = useState(NEVER_EXPIRES);
   const [error, setError] = useState<string | null>(null);
 
@@ -134,6 +137,7 @@ function TokenForm({ onCreated }: { onCreated: (t: ApiTokenCreated) => void }) {
       createApiToken({
         name: name.trim(),
         scope,
+        grants: grantsFor(scope, postsReplies),
         ...(expiry === NEVER_EXPIRES ? {} : { expiresInDays: Number(expiry) }),
       }),
     onSuccess: (result) => {
@@ -185,7 +189,10 @@ function TokenForm({ onCreated }: { onCreated: (t: ApiTokenCreated) => void }) {
           <Label htmlFor="token-scope">Scope</Label>
           <Select
             value={scope}
-            onValueChange={(next) => setScope(next as ApiTokenScope)}
+            onValueChange={(next) => {
+              setScope(next as ApiTokenScope);
+              if (next !== "write") setPostsReplies(false);
+            }}
           >
             <SelectTrigger id="token-scope">
               <SelectValue />
@@ -203,6 +210,19 @@ function TokenForm({ onCreated }: { onCreated: (t: ApiTokenCreated) => void }) {
             that changes data, or for an agent you allow to track keywords,
             manage competitors and update actions.
           </p>
+          {scope === "write" ? (
+            <div className="flex items-start gap-2">
+              <Checkbox
+                id="token-grant-reviews-post"
+                checked={postsReplies}
+                className="mt-0.5"
+                onCheckedChange={(value) => setPostsReplies(value === true)}
+              />
+              <Label htmlFor="token-grant-reviews-post">
+                {GRANT_LABELS["reviews:post"]}
+              </Label>
+            </div>
+          ) : null}
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="token-expiry">Expiry</Label>

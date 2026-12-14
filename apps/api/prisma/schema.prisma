@@ -203,17 +203,19 @@ model WorkspaceInvite {
 }
 
 model ApiToken {
-  id         String    @id @default(cuid())
-  userId     String
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name       String
-  tokenHash  String    @unique
-  prefix     String
-  scope      String    @default("read")
-  expiresAt  DateTime?
-  lastUsedAt DateTime?
-  usageCount Int       @default(0)
-  createdAt  DateTime  @default(now())
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  tokenHash     String        @unique
+  prefix        String
+  scope         String        @default("read")
+  grants        String[]      @default([])
+  expiresAt     DateTime?
+  lastUsedAt    DateTime?
+  usageCount    Int           @default(0)
+  createdAt     DateTime      @default(now())
+  postedReplies ReviewReply[] @relation("ReviewReplyTokenPosts")
 
   @@index([userId])
 }
@@ -804,6 +806,8 @@ model ReviewReply {
   storeResponseId String?
   postedByUserId  String?
   postedBy        User?     @relation("ReviewReplyPosts", fields: [postedByUserId], references: [id], onDelete: SetNull)
+  postedByTokenId String?
+  postedByToken   ApiToken? @relation("ReviewReplyTokenPosts", fields: [postedByTokenId], references: [id], onDelete: SetNull)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 

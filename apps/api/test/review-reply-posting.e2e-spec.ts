@@ -11,10 +11,13 @@ import request from 'supertest';
 import { DEFAULT_WORKSPACE_ID } from '../src/common/tenancy/default-workspace';
 import { REVIEW_NOT_IN_APP_STORE_CONNECT } from '../src/reviews/asc-review-locator.service';
 import {
+  STORE_ALREADY_REPLIED,
   CONNECT_FIRST,
   REPLY_ROLE_NEEDED,
 } from '../src/reviews/review-reply-post-errors';
 import { PLAY_NO_WITHDRAW } from '../src/reviews/review-reply-poster.service';
+import { sha256 } from '../src/auth/password-hash';
+import { GRANT_NEEDED } from '../src/auth/decorators/session-or-grant.decorator';
 import { seedApiToken } from './helpers/api-tokens';
 import { ownerAgent } from './helpers/session';
 import {
@@ -125,17 +128,75 @@ describe('Posting review replies (e2e)', () => {
     harness.gcs.reset();
   };
 
+  const SINGLE_REVIEW = /\/customerReviews\/[^?/]+\?include=response/;
+
+  const storeShows = (response: { id: string; state: string } | null) =>
+    answer({
+      data: {
+        ...CANDIDATE,
+        relationships: {
+          response: {
+            data: response && {
+              type: 'customerReviewResponses',
+              id: response.id,
+            },
+          },
+        },
+      },
+      included: response
+        ? [
+            {
+              type: 'customerReviewResponses',
+              id: response.id,
+              attributes: {
+                responseBody: 'Written in App Store Connect.',
+                lastModifiedDate: '2026-10-02T10:00:00-07:00',
+                state: response.state,
+              },
+            },
+          ]
+        : [],
+    });
+
   const scriptApple = () => {
     harness.asc.on(
       'GET',
-      /customerReviews/,
+      /\/apps\/[^/]+\/customerReviews/,
       answer({ data: [CANDIDATE], links: {} }),
     );
+    harness.asc.on('GET', SINGLE_REVIEW, storeShows(null));
     harness.asc.on('POST', /customerReviewResponses/, answer(RESPONSE, 201));
     harness.asc.on('DELETE', /customerReviewResponses/, answer(null, 204));
   };
 
+  const PLAY_REVIEW =
+    /androidpublisher\/v3\/applications\/[^/]+\/reviews\/[^/:]+$/;
+
+  const playShows = (reply: string | null) =>
+    gcsAnswer({
+      reviewId: '4f2c1b9e-6d1a-4b7e-9f3a-2c8d5e7a1b00',
+      comments: [
+        { userComment: { text: 'Every time I open it the app closes.' } },
+        ...(reply
+          ? [
+              {
+                developerComment: {
+                  text: reply,
+                  lastModified: { seconds: '1792670400' },
+                },
+              },
+            ]
+          : []),
+      ],
+    });
+
+  const playPosts = () =>
+    harness.gcs.requests.filter(
+      (call) => call.method === 'POST' && /:reply$/.test(call.url),
+    );
+
   const scriptGoogle = () => {
+    harness.gcs.on('GET', PLAY_REVIEW, playShows(null));
     harness.gcs.on(
       'POST',
       /androidpublisher/,
@@ -227,7 +288,7 @@ describe('Posting review replies (e2e)', () => {
     });
     expect(review.repliedAt).not.toBeNull();
     expect(review.replyText).toBe(REPLY);
-    const [list] = appleCalls('GET', /customerReviews/);
+    const [list] = appleCalls('GET', /\/apps\/[^/]+\/customerReviews/);
     expect(list.path).toContain('/v1/apps/1234567890/customerReviews');
     expect(list.path).toContain('filter[territory]=USA');
     const [created] = appleCalls('POST', /customerReviewResponses/);
@@ -257,7 +318,8 @@ describe('Posting review replies (e2e)', () => {
 
     const again = await owner.post(postPath(appStore)).expect(200);
 
-    expect(appleCalls('GET', /customerReviews/)).toHaveLength(0);
+    expect(appleCalls('GET', /\/apps\/[^/]+\/customerReviews/)).toHaveLength(0);
+    expect(appleCalls('GET', SINGLE_REVIEW)).toHaveLength(1);
     expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(1);
     expect(
       (again.body as ReviewReplyPostResult).review.reply?.post?.postedText,
@@ -274,9 +336,7 @@ describe('Posting review replies (e2e)', () => {
     const { review } = posted.body as ReviewReplyPostResult;
     expect(review.reply?.post?.state).toBe('published');
     expect(review.repliedAt).toBe('2026-10-21T12:00:00.000Z');
-    const [reply] = harness.gcs.requests.filter((call) =>
-      /androidpublisher/.test(call.url),
-    );
+    const [reply] = playPosts();
     expect(reply.url).toContain(
       '/applications/com.focus/reviews/4f2c1b9e-6d1a-4b7e-9f3a-2c8d5e7a1b00:reply',
     );
@@ -384,6 +444,163 @@ describe('Posting review replies (e2e)', () => {
     expect(row.postedAt).toBeNull();
   });
 
+  it('refuses to post over a reply someone else gave in App Store Connect', async () => {
+    await connectBoth();
+    scriptApple();
+    harness.asc.on(
+      'GET',
+      SINGLE_REVIEW,
+      storeShows({ id: 'response-foreign', state: 'PUBLISHED' }),
+    );
+
+    const refused = await owner.post(postPath(appStore)).expect(409);
+
+    expect((refused.body as ApiErrorEnvelope).message).toBe(
+      STORE_ALREADY_REPLIED.APP_STORE,
+    );
+    expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(0);
+    const replied = await listOf(appStore.appId, '?replyState=replied');
+    expect(replied.reviews.map((each) => each.id)).toEqual([appStore.reviewId]);
+    expect(replied.reviews[0].replyText).toBe('Written in App Store Connect.');
+    await expect(replyAccess(Store.APP_STORE)).resolves.toMatchObject({
+      status: 'active',
+    });
+  });
+
+  it('re-posts over its own reply', async () => {
+    await connectBoth();
+    scriptApple();
+    await owner.post(postPath(appStore)).expect(200);
+    harness.asc.on(
+      'GET',
+      SINGLE_REVIEW,
+      storeShows({ id: 'response-1', state: 'PUBLISHED' }),
+    );
+    harness.asc.requests.length = 0;
+
+    await owner.post(postPath(appStore)).expect(200);
+
+    expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(1);
+  });
+
+  it('posts when the store shows no reply', async () => {
+    await connectBoth();
+    scriptApple();
+    harness.asc.on('GET', SINGLE_REVIEW, storeShows(null));
+
+    await owner.post(postPath(appStore)).expect(200);
+
+    expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(1);
+  });
+
+  it('sends nothing when the live read fails', async () => {
+    await connectBoth();
+    scriptApple();
+    harness.asc.on('GET', SINGLE_REVIEW, refusal(500, 'UNEXPECTED_ERROR'));
+
+    const failed = await owner.post(postPath(appStore));
+
+    expect(failed.status).toBeGreaterThanOrEqual(500);
+    expect(appleCalls('POST', /customerReviewResponses/)).toHaveLength(0);
+    const review = await harness.prisma.review.findUniqueOrThrow({
+      where: { id: appStore.reviewId },
+    });
+    expect(review.repliedAt).toBeNull();
+  });
+
+  it('refuses to post over a play reply someone else gave', async () => {
+    await connectBoth();
+    scriptGoogle();
+    harness.gcs.on('GET', PLAY_REVIEW, playShows('Written in Play Console.'));
+
+    const refused = await owner.post(postPath(play)).expect(409);
+
+    expect((refused.body as ApiErrorEnvelope).message).toBe(
+      STORE_ALREADY_REPLIED.GOOGLE_PLAY,
+    );
+    expect(playPosts()).toHaveLength(0);
+    const replied = await listOf(play.appId, '?replyState=replied');
+    expect(replied.reviews.map((each) => each.id)).toEqual([play.reviewId]);
+    expect(replied.reviews[0].replyText).toBe('Written in Play Console.');
+  });
+
+  it('re-posts over its own play reply', async () => {
+    await connectBoth();
+    scriptGoogle();
+    await owner.post(postPath(play)).expect(200);
+    harness.gcs.on('GET', PLAY_REVIEW, playShows(REPLY));
+    harness.gcs.requests.length = 0;
+
+    await owner.post(postPath(play)).expect(200);
+
+    expect(playPosts()).toHaveLength(1);
+  });
+
+  it('falls back to the synced reply state for an older review', async () => {
+    await connectBoth();
+    scriptGoogle();
+    harness.gcs.on(
+      'GET',
+      PLAY_REVIEW,
+      gcsAnswer({ error: { code: 404, message: 'Review not found.' } }, 404),
+    );
+    await harness.prisma.reviewReply.update({
+      where: { reviewId: play.reviewId },
+      data: { postedText: 'Our earlier words.' },
+    });
+    await harness.prisma.review.update({
+      where: { id: play.reviewId },
+      data: {
+        repliedAt: new Date('2026-09-06T10:00:00Z'),
+        replyText: 'Written in Play Console.',
+      },
+    });
+
+    const refused = await owner.post(postPath(play)).expect(409);
+
+    expect((refused.body as ApiErrorEnvelope).message).toBe(
+      STORE_ALREADY_REPLIED.GOOGLE_PLAY,
+    );
+    expect(playPosts()).toHaveLength(0);
+
+    await harness.prisma.review.update({
+      where: { id: play.reviewId },
+      data: { repliedAt: null, replyText: null },
+    });
+
+    await owner.post(postPath(play)).expect(200);
+
+    expect(playPosts()).toHaveLength(1);
+  });
+
+  it('sends nothing when the play read is refused', async () => {
+    await connectBoth();
+    scriptGoogle();
+    harness.gcs.on(
+      'GET',
+      PLAY_REVIEW,
+      gcsAnswer(
+        { error: { code: 403, message: 'The caller has no role.' } },
+        403,
+      ),
+    );
+
+    const before = await harness.prisma.review.findUniqueOrThrow({
+      where: { id: play.reviewId },
+    });
+
+    await owner.post(postPath(play)).expect(403);
+
+    expect(playPosts()).toHaveLength(0);
+    const after = await harness.prisma.review.findUniqueOrThrow({
+      where: { id: play.reviewId },
+    });
+    expect(after.repliedAt).toEqual(before.repliedAt);
+    await expect(replyAccess(Store.GOOGLE_PLAY)).resolves.toMatchObject({
+      replyAccess: 'forbidden',
+    });
+  });
+
   it('answers 404 when no app store connect review matches', async () => {
     await connectBoth();
     harness.asc.on('GET', /customerReviews/, answer({ data: [], links: {} }));
@@ -420,7 +637,7 @@ describe('Posting review replies (e2e)', () => {
     expect((refused.body as ApiErrorEnvelope).message).toBe(PLAY_NO_WITHDRAW);
   });
 
-  it('lets a member post and withdraw, and refuses a write token', async () => {
+  it('lets a member post and withdraw', async () => {
     await connectBoth();
     scriptApple();
     const member = request.agent(harness.app.getHttpServer());
@@ -431,7 +648,11 @@ describe('Posting review replies (e2e)', () => {
       (posted.body as ReviewReplyPostResult).review.reply?.post?.postedBy,
     ).toBe(MEMBER.email);
     await member.delete(postPath(appStore)).expect(200);
+  });
 
+  it('refuses a write token without the reviews:post grant', async () => {
+    await connectBoth();
+    scriptApple();
     const token = await seedApiToken(harness.prisma, {
       seed: 'replyposter',
       email: 'owner@example.com',
@@ -440,13 +661,99 @@ describe('Posting review replies (e2e)', () => {
       scope: 'write',
     });
     harness.asc.requests.length = 0;
-    for (const method of ['post', 'delete'] as const) {
+
+    const refused = await request(harness.app.getHttpServer())
+      .post(postPath(appStore))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+    expect((refused.body as ApiErrorEnvelope).message).toBe(
+      GRANT_NEEDED['reviews:post'],
+    );
+    await request(harness.app.getHttpServer())
+      .delete(postPath(appStore))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+    expect(harness.asc.requests).toEqual([]);
+  });
+
+  it('refuses a read token', async () => {
+    await connectBoth();
+    scriptApple();
+    const token = await seedApiToken(harness.prisma, {
+      seed: 'replyreader',
+      email: 'owner@example.com',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'owner',
+      scope: 'read',
+    });
+    harness.asc.requests.length = 0;
+
+    await request(harness.app.getHttpServer())
+      .post(postPath(appStore))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+    expect(harness.asc.requests).toEqual([]);
+  });
+
+  describe('with a write token that holds the reviews:post grant', () => {
+    const grantedToken = () =>
+      seedApiToken(harness.prisma, {
+        seed: 'replygranted',
+        email: 'owner@example.com',
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        role: 'owner',
+        scope: 'write',
+        grants: ['reviews:post'],
+      });
+
+    it('lets a granted write token post and records the token', async () => {
+      await connectBoth();
+      scriptApple();
+      const token = await grantedToken();
+
       await request(harness.app.getHttpServer())
-        [method](postPath(appStore))
+        .post(postPath(appStore))
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      const stored = await harness.prisma.reviewReply.findFirstOrThrow({
+        where: { reviewId: appStore.reviewId },
+      });
+      const row = await harness.prisma.apiToken.findFirstOrThrow({
+        where: { tokenHash: sha256(token) },
+      });
+      expect(stored.postedByTokenId).toBe(row.id);
+      expect(stored.postedByUserId).toBe(row.userId);
+      await request(harness.app.getHttpServer())
+        .delete(postPath(appStore))
         .set('Authorization', `Bearer ${token}`)
         .expect(403);
-    }
-    expect(harness.asc.requests).toEqual([]);
+    });
+
+    it('keeps the post when its token is revoked', async () => {
+      await connectBoth();
+      scriptApple();
+      const token = await grantedToken();
+      await request(harness.app.getHttpServer())
+        .post(postPath(appStore))
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+
+      await harness.prisma.apiToken.delete({
+        where: { tokenHash: sha256(token) },
+      });
+
+      const stored = await harness.prisma.reviewReply.findFirstOrThrow({
+        where: { reviewId: appStore.reviewId },
+      });
+      expect(stored.postedByTokenId).toBeNull();
+      expect(stored.postedAt).not.toBeNull();
+      expect(stored.postedByUserId).not.toBeNull();
+      const review = await harness.prisma.review.findFirstOrThrow({
+        where: { id: appStore.reviewId },
+      });
+      expect(review.repliedAt).not.toBeNull();
+    });
   });
 
   it('answers 404 for a review of another workspace before any store request', async () => {
