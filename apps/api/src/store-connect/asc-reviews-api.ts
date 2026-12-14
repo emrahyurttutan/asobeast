@@ -114,6 +114,41 @@ const withResponseFrom =
     };
   };
 
+/**
+ * The single-review read decides whether anything is sent, so it fails
+ * closed: a reply whose resource was not included still counts as a reply, and
+ * an answer without the response relationship is not read at all.
+ */
+function liveReview({
+  data,
+  included,
+}: {
+  data: Resource<ReviewAttributes>;
+  included: IncludedResource[];
+}): AscReviewWithResponse {
+  const relationship = data.relationships?.response;
+  if (!relationship || relationship.data === undefined) {
+    throw new AscError(
+      'App Store Connect answered a review without its response relationship',
+      502,
+      null,
+    );
+  }
+  const responseId = relationship.data?.id;
+  const replies = storeRepliesById(included);
+  return {
+    ...toCustomerReview(data),
+    response: responseId
+      ? (replies.get(responseId) ?? {
+          id: responseId,
+          body: '',
+          lastModifiedDate: '',
+          state: 'PENDING_PUBLISH',
+        })
+      : null,
+  };
+}
+
 const olderThan = (
   review: AscCustomerReview | undefined,
   until: string | null,
@@ -166,10 +201,11 @@ export class AscReviewsApi {
   }
 
   async customerReview(reviewId: string): Promise<AscReviewWithResponse> {
-    const { data, included } = await this.requester.document<ReviewAttributes>(
-      `/v1/customerReviews/${encodeURIComponent(reviewId)}?include=response`,
+    return liveReview(
+      await this.requester.document<ReviewAttributes>(
+        `/v1/customerReviews/${encodeURIComponent(reviewId)}?include=response`,
+      ),
     );
-    return withResponseFrom(storeRepliesById(included))(data);
   }
 
   async respond(reviewId: string, text: string): Promise<AscReviewResponse> {

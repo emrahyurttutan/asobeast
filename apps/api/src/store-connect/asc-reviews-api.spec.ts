@@ -288,6 +288,30 @@ describe('AscReviewsApi.customerReview', () => {
     });
   });
 
+  it('keeps a reply whose resource was not included as a reply', async () => {
+    const { api } = recorded(
+      ok(single({ type: 'customerReviewResponses', id: 'resp-9' })),
+    );
+
+    const review = await api.customerReview('asc-1');
+
+    expect(review.response).toMatchObject({ id: 'resp-9' });
+  });
+
+  it('refuses an answer without the response relationship', async () => {
+    const { api } = recorded(
+      ok({
+        data: {
+          type: 'customerReviews',
+          id: 'asc-1',
+          attributes: { rating: 3, body: 'Fine', territory: 'USA' },
+        },
+      }),
+    );
+
+    await expect(api.customerReview('asc-1')).rejects.toBeInstanceOf(AscError);
+  });
+
   it('reads a 404 as an error with that status', async () => {
     const { api } = recorded(failure(404, 'NOT_FOUND'));
 

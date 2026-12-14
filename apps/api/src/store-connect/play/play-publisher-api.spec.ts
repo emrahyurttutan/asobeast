@@ -9,6 +9,7 @@ import {
 import {
   PlayApiDisabledError,
   PlayForbiddenError,
+  PlayReviewUnreadableError,
   PlayPublisherApi,
   PlayReplyRefusedError,
   PlayReviewMissingError,
@@ -128,6 +129,16 @@ describe('PlayPublisherApi', () => {
     await expect(api.review('com.example', 'gp:AOqp1')).resolves.toEqual({
       reply: null,
     });
+  });
+
+  it('refuses a developer reply whose text is not a string', async () => {
+    const { api } = recorded(
+      reviewOf([USER_COMMENT, { developerComment: { text: 42 } }]),
+    );
+
+    await expect(api.review('com.example', 'gp:AOqp1')).rejects.toBeInstanceOf(
+      PlayReviewUnreadableError,
+    );
   });
 
   it('answers null for a review older than a week', async () => {

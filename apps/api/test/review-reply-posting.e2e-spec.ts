@@ -585,9 +585,17 @@ describe('Posting review replies (e2e)', () => {
       ),
     );
 
+    const before = await harness.prisma.review.findUniqueOrThrow({
+      where: { id: play.reviewId },
+    });
+
     await owner.post(postPath(play)).expect(403);
 
     expect(playPosts()).toHaveLength(0);
+    const after = await harness.prisma.review.findUniqueOrThrow({
+      where: { id: play.reviewId },
+    });
+    expect(after.repliedAt).toEqual(before.repliedAt);
     await expect(replyAccess(Store.GOOGLE_PLAY)).resolves.toMatchObject({
       replyAccess: 'forbidden',
     });
@@ -663,6 +671,25 @@ describe('Posting review replies (e2e)', () => {
     );
     await request(harness.app.getHttpServer())
       .delete(postPath(appStore))
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+    expect(harness.asc.requests).toEqual([]);
+  });
+
+  it('refuses a read token', async () => {
+    await connectBoth();
+    scriptApple();
+    const token = await seedApiToken(harness.prisma, {
+      seed: 'replyreader',
+      email: 'owner@example.com',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'owner',
+      scope: 'read',
+    });
+    harness.asc.requests.length = 0;
+
+    await request(harness.app.getHttpServer())
+      .post(postPath(appStore))
       .set('Authorization', `Bearer ${token}`)
       .expect(403);
     expect(harness.asc.requests).toEqual([]);

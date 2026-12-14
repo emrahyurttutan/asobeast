@@ -28,6 +28,9 @@ export class PlayReplyRefusedError extends GcsError {}
 
 export class PlayReviewMissingError extends GcsError {}
 
+/** Google answered a review whose developer reply cannot be read. */
+export class PlayReviewUnreadableError extends GcsError {}
+
 export class PlayForbiddenError extends GcsError {}
 
 export class PlayApiDisabledError extends GcsError {
@@ -200,8 +203,12 @@ export class PlayPublisherApi {
     const developer = (response.body as ReviewAnswer | null)?.comments?.find(
       (comment) => comment.developerComment,
     )?.developerComment;
-    if (!developer || typeof developer.text !== 'string') {
-      return { reply: null };
+    if (!developer) return { reply: null };
+    if (typeof developer.text !== 'string') {
+      throw new PlayReviewUnreadableError(
+        'Google Play shows a developer reply that could not be read',
+        response.status,
+      );
     }
     return {
       reply: {
