@@ -3,7 +3,6 @@ import type { ReviewItem, Store } from "@asobeast/shared";
 import { storeLabel } from "@/lib/format";
 import { STORE_CONNECTIONS_PATH } from "@/lib/store-connection-copy";
 import { cn } from "@/lib/utils";
-import { consoleLabel } from "./store-console";
 import { PLAY_NO_WITHDRAW, type StoreReplyAccess } from "./store-reply-access";
 
 export function ReplyFooter({
@@ -16,12 +15,9 @@ export function ReplyFooter({
   posted: boolean;
 }) {
   if (access.kind === "off") {
-    return (
-      <p className="text-caption text-muted-foreground">
-        AsoBeast never writes to the store. Paste the reply in{" "}
-        {consoleLabel(store)}.
-      </p>
-    );
+    return access.note ? (
+      <p className="text-caption text-muted-foreground">{access.note}</p>
+    ) : null;
   }
   return (
     <div className="flex flex-col gap-1 text-caption">

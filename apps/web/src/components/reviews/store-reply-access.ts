@@ -26,7 +26,13 @@ export function storeReplyAccess(
   state: StoreConnectionState | undefined,
   store: Store,
 ): StoreReplyAccess {
-  if (!state?.available) return OFF;
+  if (!state) return OFF;
+  if (!state.available) {
+    return {
+      kind: "off",
+      note: `Store connections are off on this instance, so replies cannot be posted from here. Paste the reply in ${consoleLabel(store)}.`,
+    };
+  }
   const name = STORE_CONSOLES[store].name;
   const item = state.connections.find((each) => each.store === store);
   if (!item) {
