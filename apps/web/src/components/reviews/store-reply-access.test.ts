@@ -62,6 +62,22 @@ describe("storeReplyAccess", () => {
     ).toBe("off");
   });
 
+  it("says nothing about the store while the connections load", () => {
+    expect(storeReplyAccess(undefined, "APP_STORE")).toEqual({
+      kind: "off",
+      note: null,
+    });
+  });
+
+  it("tells an instance without store connections where to paste the reply", () => {
+    expect(
+      storeReplyAccess({ available: false, connections: [] }, "GOOGLE_PLAY"),
+    ).toEqual({
+      kind: "off",
+      note: "Store connections are off on this instance, so replies cannot be posted from here. Paste the reply in Play Console.",
+    });
+  });
+
   it("asks to connect the store a review belongs to", () => {
     expect(storeReplyAccess(stateWith(CONNECTION), "GOOGLE_PLAY")).toEqual({
       kind: "none",
