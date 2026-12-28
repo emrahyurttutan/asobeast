@@ -2,6 +2,63 @@ import type { Release } from "./release-notes";
 
 export const LATER_RELEASES: readonly Release[] = [
   {
+    version: "2.5.1",
+    date: "2026-12-28",
+    title: "The subtitle was there",
+    summary: "Listings written in one language are read in full.",
+    changes: [
+      {
+        kind: "fixed",
+        title: "Subtitles of apps written in one local language",
+        text: "In countries where the App Store opens in English, such as Türkiye, an app whose listing exists only in the local language was read without its subtitle. The audit scored it as empty and the Action Center asked you to write one or to add words it already had. The subtitle now arrives with the next daily refresh, and those actions close on their own.",
+      },
+      {
+        kind: "fixed",
+        title: "Clearer words under a review reply",
+        text: "While your store connections load, the reply box no longer says that AsoBeast never writes to the store. Where store connections are turned off, it says so and tells you where to paste the reply.",
+      },
+    ],
+  },
+  {
+    version: "2.5.0",
+    date: "2026-12-14",
+    title: "Let your tools answer",
+    summary: "An access token can post review replies when you allow it.",
+    changes: [
+      {
+        kind: "new",
+        title: "Tokens that can post review replies",
+        text: "When you create an access token that can write, you can also let it post review replies to the store. The choice is off until you turn it on, and the token list shows which tokens have it.",
+      },
+    ],
+  },
+  {
+    version: "2.4.0",
+    date: "2026-12-14",
+    title: "Replies in one read",
+    summary: "App Store replies arrive with the daily store sync.",
+    changes: [
+      {
+        kind: "improved",
+        title: "Steadier matching of App Store replies",
+        text: "With App Store Connect connected, the daily store sync reads your App Store replies in one go and remembers which review each belongs to, so a reply stays with its review.",
+      },
+    ],
+  },
+  {
+    version: "2.3.0",
+    date: "2026-12-07",
+    title: "Answered is answered",
+    summary: "Replies you wrote outside AsoBeast count too.",
+    changes: [
+      {
+        kind: "improved",
+        title: "App Store replies you wrote elsewhere",
+        text: "With App Store Connect connected, App Store reviews you answered in App Store Connect or with another tool show as replied, with the reply beside them, after the next daily store sync. AsoBeast reads them from the app's home storefront, so a reply can take up to a day to show.",
+      },
+    ],
+  },
+  {
     version: "2.2.0",
     date: "2026-12-02",
     title: "Tell me why",
@@ -31,11 +88,6 @@ export const LATER_RELEASES: readonly Release[] = [
         kind: "new",
         title: "Spikes in your store funnel",
         text: "The store funnel and the rankings chart mark the days when far more people than usual found your app or chose to get it.",
-      },
-      {
-        kind: "improved",
-        title: "App Store replies you wrote elsewhere",
-        text: "With App Store Connect connected, App Store reviews you answered in App Store Connect or with another tool show as replied, with the reply beside them, after the next daily store sync. AsoBeast reads them from the app's home storefront, so a reply can take up to a day to show.",
       },
       {
         kind: "new",

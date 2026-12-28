@@ -1,11 +1,14 @@
-import { version } from "../package.json";
+import { version as running } from "../package.json";
 import { contrastRatio } from "../src/lib/contrast";
+import { latestShown } from "../src/lib/whats-new/release-notes";
+import { RELEASES } from "../src/lib/whats-new/releases";
 import { hydrated } from "./hydrated.mts";
 import { revealAfterLoad } from "./late-reveal.mts";
 import { expect, test } from "./session.mts";
 import type { BrowserContext, Page } from "@playwright/test";
 
 const SEEN = "asobeast.whatsNew.seen";
+const version = latestShown(RELEASES, running) ?? running;
 
 const releases = (page: Page) =>
   page.getByRole("list", { name: "Releases" }).getByRole("article");
@@ -446,17 +449,27 @@ test.describe("the what's new sidebar item", () => {
   }) => {
     await page.setViewportSize({ width: 1512, height: 982 });
     await page.goto("/whats-new");
-    await expect(releases(page).first()).toBeVisible();
-    await page.mouse.wheel(0, 500);
+    const entry = page.getByRole("article", { name: "Version 2.2.0" });
+    const heading = entry.getByRole("heading", { level: 2 });
+    await heading.getByRole("button").click();
+    await expect(heading.getByRole("button")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await entry.evaluate((article) => {
+      window.scrollTo(
+        0,
+        window.scrollY + article.getBoundingClientRect().top + 200,
+      );
+    });
     await expect
-      .poll(() => page.evaluate(() => window.scrollY))
-      .toBeGreaterThan(400);
+      .poll(() =>
+        entry.evaluate((article) => article.getBoundingClientRect().top),
+      )
+      .toBeLessThan(-100);
 
     const header = await page.locator("header").first().boundingBox();
-    const version = await releases(page)
-      .first()
-      .getByRole("heading", { level: 2 })
-      .boundingBox();
+    const version = await heading.boundingBox();
     expect(header && version).toBeTruthy();
     expect(version!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
   });

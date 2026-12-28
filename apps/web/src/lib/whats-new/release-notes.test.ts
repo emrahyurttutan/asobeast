@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { version as running } from "../../../package.json";
 import {
   compareVersions,
   hasUnseenRelease,
@@ -196,6 +197,11 @@ describe("RELEASES", () => {
         "Alerts when an app leaves the store",
       ]),
     );
+  });
+
+  it("has notes for the minor of the running version", () => {
+    const shown = version(latestShown(RELEASES, running) ?? "0.0.0");
+    expect(shown.slice(0, 2)).toEqual(version(running).slice(0, 2));
   });
 
   it("names every change of a release once", () => {
