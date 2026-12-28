@@ -3,6 +3,14 @@
 All notable changes to asobeast are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.2](https://github.com/emrahyurttutan/asobeast/compare/v2.5.1...v2.5.2) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ci:** build each image platform on its own runner ([25883c3](https://github.com/emrahyurttutan/asobeast/commit/25883c336d5fb81350b7d5a35f667225b80b13fd))
+* **web:** add the missing release notes up to 2.5.1 ([35594e2](https://github.com/emrahyurttutan/asobeast/commit/35594e2823ccdfd85dbdf2dbf37834c62197b515))
+
 ## [2.5.1](https://github.com/emrahyurttutan/asobeast/compare/v2.5.0...v2.5.1) (2026-12-28)
 
 
