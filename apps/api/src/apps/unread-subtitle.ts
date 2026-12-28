@@ -27,3 +27,12 @@ export function settledBaseline<
     ? { ...previous, subtitle: next.subtitle }
     : previous;
 }
+
+export function settledMissedSubtitle<T extends { subtitle: string | null }>(
+  previous: T | null,
+  next: { subtitle: string | null },
+): T | null {
+  return previous !== null && previous.subtitle === null
+    ? { ...previous, subtitle: next.subtitle }
+    : previous;
+}

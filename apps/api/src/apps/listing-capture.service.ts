@@ -5,7 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { App, AppSnapshot, Prisma, Store } from '@prisma/client';
-import { assertStorefront, SnapshotDiffResult } from '@asobeast/shared';
+import {
+  assertStorefront,
+  isAppStoreLocalization,
+  SnapshotDiffResult,
+} from '@asobeast/shared';
 import { ChangesService } from '../changes/changes.service';
 import type { DetectedChange } from '../changes/change-detector';
 import { detectExtractChanges } from '../changes/extract-diff';
@@ -24,15 +28,21 @@ import { NormalizedApp } from '../store-providers/types';
 import { snapshotIcon, toSnapshotData } from './apps.mapper';
 import { toChangeSnapshot } from './change-snapshot';
 import { withKnownSubtitle } from './known-subtitle';
-import { settledBaseline } from './unread-subtitle';
+import { settledBaseline, settledMissedSubtitle } from './unread-subtitle';
 import { listingIn, NEWEST_FIRST, storedMarket } from './listing';
 import { lockListing } from './listing-lock';
 import { ListingAlerts } from './listing-alerts.service';
 import { LocalizationDetection } from './localization-detection.service';
+import { echoesDefaultPage } from './localization-served';
 import { LocalizedCaptureSettlement } from './localized-capture-settlement';
 import { LocalizedListingCapture } from './localized-listing-capture.service';
 import { ShelfRecorder } from './shelf-recorder';
 import { diffSnapshots, withRecordedChanges } from './snapshot-diff';
+
+interface ListingRead {
+  normalized: NormalizedApp;
+  subtitleRecovered: boolean;
+}
 
 @Injectable()
 export class ListingCaptureService {
@@ -120,7 +130,11 @@ export class ListingCaptureService {
     market: string,
   ): Promise<SnapshotDiffResult> {
     const home = market === app.country;
-    const normalized = await this.readListing(app, market);
+    const { normalized, subtitleRecovered } = await this.withHomeSubtitle(
+      app,
+      market,
+      await this.readListing(app, market),
+    );
     const previous = await this.prisma.appSnapshot.findFirst({
       where: { appId: app.id, ...listingIn(app.country, market) },
       orderBy: NEWEST_FIRST,
@@ -175,7 +189,9 @@ export class ListingCaptureService {
           before: previous ? snapshotIcon(app.store, previous) : null,
           after: snapshotIcon(app.store, snapshot),
         };
-    const baseline = settledBaseline(previous, snapshot);
+    const baseline = subtitleRecovered
+      ? settledMissedSubtitle(previous, snapshot)
+      : settledBaseline(previous, snapshot);
     const before = baseline
       ? toChangeSnapshot(baseline, icons.before, app.store)
       : null;
@@ -289,6 +305,54 @@ export class ListingCaptureService {
         await this.recordUnlisted(app, market, startedAt, new Date());
       }
       throw error;
+    }
+  }
+
+  private async withHomeSubtitle(
+    app: App,
+    market: string,
+    listing: NormalizedApp,
+  ): Promise<ListingRead> {
+    const unchanged = { normalized: listing, subtitleRecovered: false };
+    const localization = app.defaultLocalization;
+    if (
+      market !== app.country ||
+      app.store !== Store.APP_STORE ||
+      !isAppStoreLocalization(localization) ||
+      listing.subtitleUnavailable ||
+      (listing.subtitle ?? null) !== null
+    ) {
+      return unchanged;
+    }
+    try {
+      const localized = await this.egress.through(
+        app.store,
+        market,
+        () =>
+          this.registry
+            .get(app.store)
+            .getApp(app.storeAppId, market, localization),
+        ANY_FREE_ENDPOINT,
+      );
+      if (!echoesDefaultPage(app.store, listing, localized)) return unchanged;
+      return {
+        normalized: {
+          ...listing,
+          subtitle: localized.subtitle,
+          subtitleUnavailable: localized.subtitleUnavailable,
+        },
+        subtitleRecovered: (localized.subtitle ?? null) !== null,
+      };
+    } catch (error: unknown) {
+      this.logger.warn(
+        `could not read the ${localization} subtitle of ${app.id}, so its last known subtitle is kept: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return {
+        normalized: { ...listing, subtitleUnavailable: true },
+        subtitleRecovered: false,
+      };
     }
   }
 

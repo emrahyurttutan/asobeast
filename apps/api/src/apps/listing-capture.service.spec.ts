@@ -1285,3 +1285,121 @@ describe('ListingCaptureService listing order', () => {
     });
   });
 });
+
+describe('ListingCaptureService home subtitle', () => {
+  const TURKISH_APP = {
+    ...APP,
+    country: 'tr',
+    defaultLocalization: 'tr',
+  } as unknown as typeof APP;
+  const SUBTITLE = 'Telefon Tamir, Stok, Veresiye';
+
+  const page = (over: Record<string, unknown> = {}) => ({
+    store: Store.APP_STORE,
+    storeAppId: APP.storeAppId,
+    title: 'Teknik Servis Programı',
+    description: 'Servis kayıtlarını tutun',
+    raw: {},
+    searchable: true,
+    subtitleUnavailable: false,
+    ...over,
+  });
+
+  const pages = (standard: object, localized: () => Promise<object>) =>
+    jest.fn((_id: string, _country: string, localization?: string) =>
+      localization === undefined ? Promise.resolve(standard) : localized(),
+    );
+
+  const storedSubtitle = (tx: { appSnapshot: { create: jest.Mock } }) =>
+    (
+      tx.appSnapshot.create.mock.calls as [
+        { data: { subtitle?: string | null; raw: unknown } },
+      ][]
+    )[0][0].data;
+
+  it('stores the subtitle of the recorded default when the default page shows the category', async () => {
+    const getApp = pages(page(), () =>
+      Promise.resolve(page({ subtitle: SUBTITLE })),
+    );
+    const { service, tx } = build({ app: TURKISH_APP, getApp });
+
+    await service.refresh(APP.id);
+
+    expect(getApp).toHaveBeenCalledWith(APP.storeAppId, 'tr', 'tr');
+    expect(storedSubtitle(tx).subtitle).toBe(SUBTITLE);
+  });
+
+  it('keeps the default page when the recorded default now answers another listing', async () => {
+    const getApp = pages(page({ description: 'Keep service records' }), () =>
+      Promise.resolve(page({ subtitle: SUBTITLE })),
+    );
+    const { service, tx } = build({ app: TURKISH_APP, getApp });
+
+    await service.refresh(APP.id);
+
+    expect(storedSubtitle(tx).subtitle ?? null).toBeNull();
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('timed out'))],
+    [
+      'does not answer',
+      () => Promise.resolve(page({ subtitleUnavailable: true })),
+    ],
+  ])(
+    'keeps the known subtitle when the page of the recorded default %s',
+    async (_case, localized) => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const { service, tx } = build({
+        app: TURKISH_APP,
+        getApp: pages(page(), localized),
+        previous: {
+          ...SNAPSHOT,
+          subtitle: SUBTITLE,
+        } as unknown as typeof SNAPSHOT,
+      });
+
+      await service.refresh(APP.id);
+
+      expect(storedSubtitle(tx).subtitle).toBe(SUBTITLE);
+      warn.mockRestore();
+    },
+  );
+
+  it('records no subtitle change when it first reads the subtitle it had missed', async () => {
+    const recordRefresh = jest.fn().mockResolvedValue([]);
+    const { service, tx } = build({
+      app: TURKISH_APP,
+      getApp: pages(page(), () =>
+        Promise.resolve(page({ subtitle: SUBTITLE })),
+      ),
+      previous: SNAPSHOT,
+      recordRefresh,
+    });
+    tx.appSnapshot.create.mockResolvedValue({
+      ...SNAPSHOT,
+      subtitle: SUBTITLE,
+    });
+
+    await service.refresh(APP.id);
+
+    expect(recordRefresh).toHaveBeenCalledWith(
+      APP.id,
+      expect.objectContaining({ subtitle: SUBTITLE }),
+      expect.objectContaining({ subtitle: SUBTITLE }),
+    );
+  });
+
+  it.each([
+    ['the default page has a subtitle', TURKISH_APP, 'tr', 'Own subtitle'],
+    ['no default is recorded', { ...APP, country: 'tr' }, 'tr', undefined],
+    ['another market is captured', TURKISH_APP, 'de', undefined],
+  ])('reads one page when %s', async (_case, app, market, subtitle) => {
+    const getApp = pages(page({ subtitle }), () => Promise.resolve(page()));
+    const { service } = build({ app, getApp });
+
+    await service.refreshListing(APP.id, market);
+
+    expect(getApp).toHaveBeenCalledTimes(1);
+  });
+});
