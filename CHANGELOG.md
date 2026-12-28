@@ -3,6 +3,14 @@
 All notable changes to asobeast are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.1](https://github.com/emrahyurttutan/asobeast/compare/v2.5.0...v2.5.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **apps:** read the home subtitle in the recorded default language ([036a03a](https://github.com/emrahyurttutan/asobeast/commit/036a03a3a2c73e6df67b03d4ecbdba6fe10758e3))
+* **web:** drop the store footnote while connections load ([#18](https://github.com/emrahyurttutan/asobeast/issues/18)) ([aef1d7c](https://github.com/emrahyurttutan/asobeast/commit/aef1d7c99bd98d1837609136869d92468695d176))
+
 ## [2.5.0](https://github.com/emrahyurttutan/asobeast/compare/v2.4.0...v2.5.0) (2026-12-14)
 
 
