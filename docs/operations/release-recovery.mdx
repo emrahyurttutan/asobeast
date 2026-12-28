@@ -134,6 +134,8 @@ Run these in order, from an up to date `main`. Steps 1 and 2 are public and effe
     ```
 
     Both manifests must list `linux/amd64` and `linux/arm64`.
+
+    Each platform builds on a runner of its own architecture and pushes by digest; the tags appear only after both platforms of an image have built. When one build fails, rerun the failed jobs of that run.
   </Step>
   <Step title="Publish to the MCP Registry">
     `mcp-registry-publish.yml` accepts the same manual dispatch. It signs in with the `asobeast.com` domain key held in the `MCP_REGISTRY_PRIVATE_KEY` secret and refuses a tag whose `server.json` states another version, which includes every tag up to `v1.7.0` because none of them carries the file.
